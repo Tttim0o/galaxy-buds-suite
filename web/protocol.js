@@ -13,6 +13,7 @@ export const MsgId = {
   VERSION_INFO: 99,
   UNIVERSAL_MSG_ID_ACKNOWLEDGEMENT: 66,
   DEBUG_GET_ALL_DATA: 38,
+  DEBUG_SERIAL_NUMBER: 41,
   PAUSE_MEDIA_WHEN_ONE_BUD_REMOVED: 108,
   NOISE_CONTROLS_UPDATE: 119,
   NOISE_CONTROLS: 120,
@@ -144,6 +145,35 @@ export const DEVICE_COLORS = {
   355: 'Buds4Black', 356: 'Buds4White', 359: 'Buds4ProBlack', 360: 'Buds4ProWhite', 361: 'Buds4ProApricot',
 };
 
+// Models whose STATUS_UPDATED carries charging flags (Features.ChargingState: Buds2 and newer).
+const CHARGING_STATE = new Set(['Buds2', 'Buds2Pro', 'BudsFe', 'BudsCore', 'Buds3', 'Buds3Pro', 'Buds3Fe', 'Buds4', 'Buds4Pro']);
+
+// Firmware build prefixes (ModelMetadata.BuildPrefix in GalaxyBudsClient)
+const BUILD_PREFIX = { Buds: 'R170', BudsPlus: 'R175', BudsLive: 'R180', BudsPro: 'R190', Buds2: 'R177', Buds2Pro: 'R510',
+  BudsFe: 'R400N', BudsCore: 'R410', Buds3: 'R530', Buds3Pro: 'R630', Buds3Fe: 'R420', Buds4: 'R540', Buds4Pro: 'R640' };
+const SW_MONTH = 'ABCDEFGHIJKL', SW_YEAR = 'OPQRSTUVWXYZ', SW_REL = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+const PACKED_VERSION = new Set(['BudsPlus', 'BudsLive', 'BudsPro', 'Buds2', 'Buds2Pro', 'BudsFe', 'BudsCore']);
+const hexByte = (b) => b.toString(16).toUpperCase();
+
+// Hardware, firmware and touch firmware versions from DEBUG_GET_ALL_DATA (DebugGetAllDataDecoder in GalaxyBudsClient).
+// Buds3 and newer send the firmware as a 20-byte ASCII string; older models pack it into 3 bytes.
+export function parseAllData(modelKey, p) {
+  const legacy = modelKey === 'Buds', hwAt = legacy ? 0 : 1, swAt = hwAt + 1;
+  const hw = `rev${hexByte(p[hwAt] >> 4)}.${hexByte(p[hwAt] & 15)}`;
+  let sw, swLen = 3;
+  if (legacy || PACKED_VERSION.has(modelKey)) {
+    const v = p[swAt], ym = p[swAt + 1], rel = p[swAt + 2];
+    const variant = legacy ? (['E', 'U'][v] ?? '?') : (v & 1 ? 'U' : 'E');
+    const relStr = legacy ? (rel <= 15 ? hexByte(rel) : SW_REL[rel - 16]) : SW_REL[rel];
+    sw = `${BUILD_PREFIX[modelKey]}XX${variant}0A${SW_YEAR[ym >> 4] ?? '?'}${SW_MONTH[ym & 15] ?? '?'}${relStr ?? '?'}`;
+  } else {
+    swLen = 20;
+    sw = String.fromCharCode(...p.slice(swAt, swAt + 20).filter((b) => b >= 32 && b < 127));
+  }
+  const touch = p[swAt + swLen];
+  return { hwVersion: hw, fwVersion: sw, ...(touch != null && { touchVersion: `0x${hexByte(touch)}` }) };
+}
+
 // Decode the subset of fields we show. Mirrors StatusUpdateDecoder / ExtendedStatusUpdateDecoder.
 export function parseStatus(modelKey, id, p) {
   const s = {};
@@ -155,7 +185,7 @@ export function parseStatus(modelKey, id, p) {
     } else {
       Object.assign(s, { revision: p[0], batteryL: p[1], batteryR: p[2], coupled: !!p[3],
         placementL: PLACEMENT[p[5] >> 4], placementR: PLACEMENT[p[5] & 15], batteryCase: p[6] });
-      if (p.length > 7) { s.chargingL = !!(p[7] & 16); s.chargingR = !!(p[7] & 4); s.chargingCase = !!(p[7] & 1); }
+      if (CHARGING_STATE.has(modelKey) && p.length > 7) { s.chargingL = !!(p[7] & 16); s.chargingR = !!(p[7] & 4); s.chargingCase = !!(p[7] & 1); }
     }
   } else if (id === MsgId.EXTENDED_STATUS_UPDATED) {
     Object.assign(s, { revision: p[0], batteryL: p[2], batteryR: p[3], coupled: !!p[4] });
@@ -184,6 +214,11 @@ export function parseStatus(modelKey, id, p) {
         if (DEVICE_COLORS[id]) s.deviceColor = DEVICE_COLORS[id];
       }
     }
+  } else if (id === MsgId.DEBUG_GET_ALL_DATA) {
+    Object.assign(s, parseAllData(modelKey, p));
+  } else if (id === MsgId.DEBUG_SERIAL_NUMBER && p.length >= 22) {
+    const ascii = (a) => String.fromCharCode(...a.filter((b) => b >= 32 && b < 127)).trim();
+    s.serialL = ascii(p.slice(0, 11)); s.serialR = ascii(p.slice(11, 22));
   } else if (id === MsgId.NOISE_CONTROLS_UPDATE) {
     s.noiseMode = p[0];
   } else if (id === MsgId.AMBIENT_MODE_UPDATED) {
@@ -198,6 +233,7 @@ export function parseStatus(modelKey, id, p) {
 export const Cmd = {
   managerInfo: () => [MsgId.MANAGER_INFO, [1, 1 /* Samsung */, 34 /* Android SDK */]],
   requestAll: () => [MsgId.DEBUG_GET_ALL_DATA, []],
+  requestSerial: () => [MsgId.DEBUG_SERIAL_NUMBER, []],
   noiseMode: (m, mode) => {
     const k = MODELS[m].noise;
     if (k === 'modes') return [MsgId.NOISE_CONTROLS, [mode]];

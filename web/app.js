@@ -113,6 +113,7 @@ $('connect').onclick = async () => {
   readLoop();
   await send(Cmd.managerInfo());
   await send(Cmd.requestAll());
+  await send(Cmd.requestSerial());
 };
 
 $('disconnect').onclick = disconnect;
@@ -143,6 +144,43 @@ async function readLoop() {
   if (port) disconnect();
 }
 
+// ---------- battery: charging + low-battery warning ----------
+const bat = {}, place = {}, chg = {}, warned = {};
+const NAMES = { L: 'Left earbud', R: 'Right earbud', C: 'Case' };
+$('lowThresh').value = localStorage.getItem('budsLowThresh') ?? '15';
+$('lowNotify').checked = localStorage.getItem('budsLowNotify') === '1';
+$('lowThresh').onchange = () => { localStorage.setItem('budsLowThresh', $('lowThresh').value); renderBattery(); };
+$('lowNotify').onchange = async () => {
+  if ($('lowNotify').checked && 'Notification' in window && Notification.permission !== 'granted')
+    $('lowNotify').checked = (await Notification.requestPermission()) === 'granted';
+  localStorage.setItem('budsLowNotify', $('lowNotify').checked ? '1' : '0');
+};
+function renderBattery() {
+  const th = +$('lowThresh').value, low = [];
+  for (const k of ['L', 'R', 'C']) {
+    const v = bat[k], el = $('bat' + k);
+    el.textContent = pct(v);
+    el.classList.toggle('chg', !!chg[k] && !!v);
+    const isLow = th > 0 && v > 0 && v <= th && !chg[k];
+    el.classList.toggle('low', isLow);
+    $('pl' + k).textContent = chg[k] && v ? 'Charging' : (k === 'C' ? '' : place[k] ?? '');
+    if (isLow) {
+      low.push(`${NAMES[k]} ${v}%`);
+      if (!warned[k] && $('lowNotify').checked && 'Notification' in window && Notification.permission === 'granted')
+        new Notification('Galaxy Buds: low battery', { body: `${NAMES[k]} is at ${v}%` });
+      warned[k] = true;
+    } else if (!(v > 0 && v <= th)) warned[k] = false; // re-arm once it climbs back above the threshold
+  }
+  $('lowBat').hidden = !low.length;
+  $('lowBat').textContent = low.length ? `Low battery: ${low.join(', ')}` : '';
+}
+function resetDeviceInfo() {
+  for (const o of [bat, place, chg, warned]) for (const k in o) delete o[k];
+  renderBattery();
+  for (const id of ['fwVer', 'hwVer', 'touchVer', 'protoRev', 'serialL', 'serialR']) $(id).textContent = '–';
+}
+bus.addEventListener('conn', (e) => { if (!e.detail) resetDeviceInfo(); });
+
 // ---------- incoming ----------
 const pct = (v) => (v == null || v === 0 ? '–' : `${v}%`);
 function handle(msg) {
@@ -153,13 +191,14 @@ function handle(msg) {
   log(`← ${MsgName[id] ?? id} [${hex(payload.slice(0, 32))}${payload.length > 32 ? ' …' : ''}]${quiet ? ` (ack for ${MsgName[payload[0]] ?? payload[0]})` : ''}`);
   let s;
   try { s = parseStatus(model, id, payload); } catch { return; }
-  if ('batteryL' in s) { $('batL').textContent = pct(s.batteryL); $('batR').textContent = pct(s.batteryR); }
-  if ('batteryCase' in s) $('batC').textContent = pct(s.batteryCase);
-  if ('placementL' in s) {
-    $('plL').textContent = s.chargingL ? 'Charging' : s.placementL ?? '';
-    $('plR').textContent = s.chargingR ? 'Charging' : s.placementR ?? '';
-    $('plC').textContent = s.chargingCase ? 'Charging' : '';
-  }
+  if ('batteryL' in s) Object.assign(bat, { L: s.batteryL, R: s.batteryR });
+  if ('batteryCase' in s) bat.C = s.batteryCase;
+  if ('placementL' in s) Object.assign(place, { L: s.placementL, R: s.placementR });
+  if ('chargingL' in s) Object.assign(chg, { L: s.chargingL, R: s.chargingR, C: s.chargingCase });
+  if ('batteryL' in s || 'batteryCase' in s || 'placementL' in s || 'chargingL' in s) renderBattery();
+  if ('fwVersion' in s) { $('fwVer').textContent = s.fwVersion || '–'; $('hwVer').textContent = s.hwVersion || '–'; $('touchVer').textContent = s.touchVersion || '–'; }
+  if ('serialL' in s) { $('serialL').textContent = s.serialL || '–'; $('serialR').textContent = s.serialR || '–'; }
+  if (id === MsgId.EXTENDED_STATUS_UPDATED) $('protoRev').textContent = s.revision;
   if ('noiseMode' in s) markSel($('noise'), s.noiseMode);
   if ('ambient' in s) markSel($('noise'), s.ambient ? 2 : 0);
   if ('ambientVolume' in s) { $('ambient').value = s.ambientVolume; $('ambVal').textContent = s.ambientVolume; }

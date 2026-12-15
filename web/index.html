@@ -78,6 +78,18 @@
   .bat > div + div { border-left:1px solid var(--line2); }
   .bat b { font-size:20px; font-weight:600; font-variant-numeric:tabular-nums; }
   .bat small { font-size:12px; color:var(--mut); min-height:1.3em; }
+  .bat b.chg { color:var(--ok); }
+  .bat b.chg::after { content:""; display:inline-block; width:.55em; height:.8em; margin-left:3px; background:currentColor;
+    -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 16'%3E%3Cpath d='M6 0 0 9h4l-1 7 7-10H6z'/%3E%3C/svg%3E") center/contain no-repeat;
+            mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 16'%3E%3Cpath d='M6 0 0 9h4l-1 7 7-10H6z'/%3E%3C/svg%3E") center/contain no-repeat; }
+  .bat b.low { color:var(--bad); }
+  .lowbat { width:100%; font-size:13px; color:var(--bad); border:1px solid color-mix(in srgb, var(--bad) 45%, transparent); border-radius:10px; padding:8px 10px; text-align:center; }
+  .info { display:grid; grid-template-columns:minmax(140px,max-content) 1fr; gap:0; margin:0; }
+  .info dt, .info dd { margin:0; padding:10px 0; border-bottom:1px solid var(--line); }
+  .info dt { color:var(--mut); padding-right:24px; }
+  .info dd { font-variant-numeric:tabular-nums; font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:13px; line-height:1.5; }
+  .info dt { line-height:1.5; }
+  .info dt:nth-last-of-type(1), .info dd:last-child { border-bottom:0; }
   .label { font-size:13px; font-weight:600; color:var(--mut); }
   .seg { display:grid; grid-auto-flow:column; grid-auto-columns:minmax(0,1fr); background:var(--inset); border-radius:14px; padding:4px; gap:2px; }
   .seg button { background:transparent; color:var(--fg2); border-radius:11px; min-height:42px; padding:0 6px; font-weight:500; }
@@ -155,6 +167,7 @@
         <div><b id="batC">–</b><small>Case</small><small id="plC"></small></div>
         <div><b id="batR">–</b><small>Right</small><small id="plR"></small></div>
       </div>
+      <div class="lowbat" id="lowBat" role="status" hidden></div>
       <label class="color">Color <select id="budColor"></select></label>
     </div>
 
@@ -185,6 +198,7 @@
       <button role="tab" aria-selected="true" aria-controls="tab-sound" id="t-sound">Sound</button>
       <button role="tab" aria-selected="false" aria-controls="tab-controls" id="t-controls">Earbud controls</button>
       <button role="tab" aria-selected="false" aria-controls="tab-labs" id="t-labs">Labs</button>
+      <button role="tab" aria-selected="false" aria-controls="tab-about" id="t-about">About</button>
       <button role="tab" aria-selected="false" aria-controls="tab-dev" id="t-dev">Developer</button>
     </div>
 
@@ -297,6 +311,34 @@ event    <span id="sensorEvt">–</span></div>
           <div id="vcursor"></div>
         </div>
         <p class="muted small">Test pad: aim at a circle and click (tap the bud, or press Enter). Hold Space to pause the cursor while you reposition the bud.</p>
+      </section>
+    </div>
+
+    <!-- About: firmware + battery alerts -->
+    <div role="tabpanel" id="tab-about" aria-labelledby="t-about" hidden>
+      <section>
+        <div class="sec-head"><h2>Firmware</h2></div>
+        <dl class="info">
+          <dt>Firmware</dt><dd id="fwVer">–</dd>
+          <dt>Hardware revision</dt><dd id="hwVer">–</dd>
+          <dt>Touch firmware</dt><dd id="touchVer">–</dd>
+          <dt>Protocol revision</dt><dd id="protoRev">–</dd>
+          <dt>Serial (left)</dt><dd id="serialL">–</dd>
+          <dt>Serial (right)</dt><dd id="serialR">–</dd>
+        </dl>
+      </section>
+      <section>
+        <div class="sec-head"><h2>Battery alerts</h2></div>
+        <label class="row">
+          <span class="txt"><span>Low battery warning</span><span>Highlight an earbud or the case at or below this level</span></span>
+          <select id="lowThresh">
+            <option value="0">Off</option><option value="10">10%</option><option value="15">15%</option><option value="20">20%</option><option value="30">30%</option>
+          </select>
+        </label>
+        <label class="row">
+          <span class="txt"><span>Desktop notification</span><span>Notify once when the level drops below the threshold</span></span>
+          <input type="checkbox" id="lowNotify">
+        </label>
       </section>
     </div>
 

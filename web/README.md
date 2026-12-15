@@ -22,7 +22,8 @@ detect conversations, seamless connection, and a raw message console.
 
 ## Layout
 A device panel on the left (earbuds, battery, noise controls, Find my earbuds, connect) and tabbed settings on
-the right: **Sound**, **Earbud controls**, **Labs** (air mouse) and **Developer** (raw messages and log).
+the right: **Sound**, **Earbud controls**, **Labs** (air mouse), **About** (firmware, hardware revision, touch firmware,
+protocol revision and serial numbers, plus battery alert settings) and **Developer** (raw messages and log).
 **Appearance** at the bottom of the device panel switches between System, Light and Dark; the choice is
 saved in the browser.
 
@@ -30,6 +31,12 @@ Earbud images are the realistic renders shipped with
 [GalaxyBudsClient](https://github.com/timschneeb/GalaxyBudsClient) (`Resources/Device/Realistic`, GPL-3.0), in `img/buds/`
 as `<Model><Color>-0.png` (left) and `-1.png` (right). The color is read from the buds' extended status once connected
 (the same field GalaxyBudsClient uses); before that, or to override it, pick it under the images. It is remembered per model.
+
+## Battery
+Each earbud and the case shows its level. A green bolt and "Charging" appear while charging; the earbuds only report this
+from the Buds2 onward, so older models show placement instead. At or below the warning level (Off, 10–30%, default 15%,
+set under About) a level that is not charging turns red and a line under the images names it. The optional desktop
+notification fires once per drop below the level and re-arms when the level rises above it again.
 
 ## Air mouse
 Turns an earbud into a pointer using its head-tracking stream (an orientation quaternion; the page shows the measured rate;
