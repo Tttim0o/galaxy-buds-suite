@@ -1,0 +1,17 @@
+[package]
+name = "budsync-pc"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "budsync_pc"
+path = "src/lib.rs"
+
+[[bin]]
+name = "budsync"
+path = "src/main.rs"
+
+[dependencies]
+budsync-core = { path = "../core" }
+libc = "0.2"

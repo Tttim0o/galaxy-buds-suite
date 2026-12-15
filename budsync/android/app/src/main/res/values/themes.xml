@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Minimal no-action-bar theme; the UI itself is Jetpack Compose, so this only needs
+         to give the Activity a dark, chromeless window. No Material XML dependency required. -->
+    <style name="Theme.BudSync" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:statusBarColor">@android:color/black</item>
+        <item name="android:navigationBarColor">@android:color/black</item>
+    </style>
+</resources>

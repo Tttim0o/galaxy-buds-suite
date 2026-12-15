@@ -1,0 +1,9 @@
+[package]
+name = "budsync-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Galaxy Buds SPP codec + seamless-switch engine (no dependencies)"
+
+[lib]
+path = "src/lib.rs"

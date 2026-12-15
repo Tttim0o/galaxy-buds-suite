@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BudSync — design</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400;14..32,500;14..32,560;14..32,600;14..32,680&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#090a0c;
+    --surface:#101216;      /* floating panels */
+    --card:#15171c;         /* cards on a surface */
+    --card2:#1a1d23;        /* raised card / sheet */
+    --hair:rgba(255,255,255,.055);
+    --hair2:rgba(255,255,255,.09);
+    --fg:#eceef1; --fg2:#c3c6cd; --mut:#878b95; --faint:#575b64;
+    --acc:#6b84ff; --acc-2:#8aa0ff; --acc-ink:#07080a;
+    --acc-soft:color-mix(in srgb,var(--acc) 15%,transparent);
+    --acc-line:color-mix(in srgb,var(--acc) 50%,transparent);
+    --ok:#46c99a;
+    --shadow:0 1px 1px rgba(0,0,0,.25), 0 10px 24px -10px rgba(0,0,0,.55), 0 30px 60px -24px rgba(0,0,0,.6);
+    --hi:inset 0 1px 0 rgba(255,255,255,.045);
+    --sans:"Inter",-apple-system,"SF Pro Text","Segoe UI",Roboto,system-ui,sans-serif;
+    --mono:"JetBrains Mono","SF Mono",ui-monospace,Menlo,monospace;
+  }
+  *{box-sizing:border-box}
+  html{-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+  body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--sans);font-size:14px;line-height:1.5;
+    letter-spacing:-.011em;font-feature-settings:"cv05" 1,"ss01" 1;padding:48px 24px 100px}
+  .tnum{font-variant-numeric:tabular-nums}
+  .wrap{max-width:1060px;margin:0 auto}
+
+  .masthead{display:flex;align-items:center;gap:11px;margin-bottom:10px}
+  .logo{display:inline-flex;align-items:center;gap:9px;font-weight:600;font-size:16px;letter-spacing:-.022em}
+  .logo .mark{width:20px;height:20px;color:var(--acc)}
+  .ver{font:500 10.5px/1 var(--mono);color:var(--faint);border:1px solid var(--hair);border-radius:6px;padding:4px 7px;letter-spacing:0}
+  .lede{color:var(--mut);max-width:600px;margin:0 0 40px;font-size:13.5px;line-height:1.6}
+
+  .seclabel{display:flex;align-items:center;gap:16px;margin:48px 0 20px;color:var(--faint);
+    font:600 11px/1 var(--sans);letter-spacing:.16em;text-transform:uppercase}
+  .seclabel::after{content:"";flex:1;height:1px;background:var(--hair)}
+  .grid{display:flex;gap:32px;flex-wrap:wrap;align-items:flex-start}
+  .col{display:flex;flex-direction:column}
+  .cap{color:var(--mut);font-size:12.5px;line-height:1.58;margin:16px 2px 0;max-width:328px}
+  .cap b{color:var(--fg2);font-weight:560}
+
+  svg.i{stroke:currentColor;stroke-width:1.5;fill:none;stroke-linecap:round;stroke-linejoin:round;display:block}
+
+  .tile{display:flex;align-items:center;justify-content:center;background:var(--card2);color:var(--fg2);flex:none;
+    box-shadow:var(--hi)}
+  .tile.lg{width:40px;height:40px;border-radius:11px}
+  .tile.md{width:34px;height:34px;border-radius:10px}
+  .tile.sm{width:30px;height:30px;border-radius:8px}
+  .tile.lg svg{width:19px;height:19px} .tile.md svg{width:17px;height:17px} .tile.sm svg{width:15px;height:15px}
+  .tile.acc{background:var(--acc-soft);color:var(--acc-2);box-shadow:none}
+
+  .dot{width:6px;height:6px;border-radius:50%;flex:none;background:var(--faint)}
+  .dot.play{background:var(--acc);box-shadow:0 0 0 3px var(--acc-soft)}
+  .dot.idle{background:#363a43}
+
+  .chip{display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:560;color:var(--fg2);
+    background:var(--card2);border-radius:999px;padding:3px 9px;letter-spacing:.01em}
+  .chip.now{background:var(--acc);color:var(--acc-ink)}
+  .chip.now svg{width:11px;height:11px;stroke-width:0;fill:currentColor}
+
+  .sw{width:34px;height:20px;border-radius:999px;background:#2a2e37;position:relative;flex:none;transition:.18s ease}
+  .sw.on{background:var(--acc)}
+  .sw i{position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;transition:.18s ease;box-shadow:0 1px 2px rgba(0,0,0,.4)}
+  .sw.on i{left:16px}
+  .sw.sm{width:28px;height:16px} .sw.sm i{width:12px;height:12px;top:2px} .sw.sm.on i{left:14px}
+
+  .grow{flex:1}
+  .nm{font-weight:560;font-size:13px;letter-spacing:-.014em;color:var(--fg)}
+  .sub{font-size:11.5px;color:var(--mut);letter-spacing:-.006em;margin-top:1px}
+
+  /* ---------- menu-bar ---------- */
+  .menubar{width:324px;background:var(--surface);border:1px solid var(--hair);border-radius:16px;
+    box-shadow:var(--shadow),var(--hi);overflow:hidden}
+  .mb-head{display:flex;align-items:center;gap:11px;padding:16px}
+  .batt{display:inline-flex;align-items:center;gap:6px;font:500 12px/1 var(--mono);color:var(--fg2)}
+  .batt svg{width:15px;height:15px;stroke-width:1.5}
+  .sep{height:1px;background:var(--hair)}
+  .flow{display:flex;align-items:center;gap:8px;padding:22px 20px}
+  .fnode{display:flex;flex-direction:column;align-items:center;gap:9px;width:72px}
+  .fnode .tile{width:46px;height:46px;border-radius:13px}
+  .fnode .tile svg{width:19px;height:19px}
+  .fnode small{font-size:11px;color:var(--mut)}
+  .fnode.on .tile{background:var(--acc-soft);color:var(--acc-2)}
+  .conn{flex:1;height:2px;border-radius:2px;background:#24272f}
+  .conn.live{background:var(--acc);box-shadow:0 0 12px -2px var(--acc)}
+  .conn.dash{background:none;border-top:2px dotted #30343d;height:0}
+  .mb-list{padding:8px}
+  .drow{display:flex;align-items:center;gap:11px;padding:9px 10px;border-radius:10px}
+  .drow.hl{background:var(--card)}
+  .mb-foot{display:flex;align-items:center;gap:11px;padding:14px 16px}
+  .mb-foot .lbl{font-size:12.5px;color:var(--fg2);font-weight:540}
+  .ghost{display:inline-flex;align-items:center;gap:6px;color:var(--mut);font-size:12px}
+  .ghost svg{width:15px;height:15px}
+
+  /* ---------- window ---------- */
+  .win{width:648px;background:var(--surface);border:1px solid var(--hair);border-radius:16px;overflow:hidden;
+    box-shadow:var(--shadow),var(--hi)}
+  .tbar{height:42px;display:flex;align-items:center;gap:7px;padding:0 15px;border-bottom:1px solid var(--hair)}
+  .tdot{width:11px;height:11px;border-radius:50%;background:#2b2e36}
+  .tbar .tt{margin-left:7px;color:var(--mut);font-size:12px;font-weight:540}
+  .wmain{display:grid;grid-template-columns:172px 1fr}
+  .nav{border-right:1px solid var(--hair);padding:14px 12px}
+  .nav a{display:flex;align-items:center;gap:11px;padding:8px 11px;border-radius:9px;color:var(--mut);
+    text-decoration:none;font-size:13px;font-weight:500;margin-bottom:2px;letter-spacing:-.01em}
+  .nav a svg{width:16px;height:16px;opacity:.85}
+  .nav a.sel{background:var(--card);color:var(--fg)}
+  .nav a.sel svg{color:var(--acc);opacity:1}
+  .content{padding:22px 24px 24px}
+  .ctitle{font-size:16px;font-weight:620;letter-spacing:-.025em;margin:0 0 4px}
+  .csub{color:var(--mut);font-size:12.5px;margin:0 0 20px}
+  .cards{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  .dcard{background:var(--card);border:1px solid var(--hair);border-radius:13px;padding:15px}
+  .dcard.holder{border-color:var(--acc-line)}
+  .dcard .top{display:flex;align-items:center;gap:11px;margin-bottom:15px}
+  .meta{display:flex;align-items:center;gap:8px}
+  .rule{display:flex;gap:13px;align-items:flex-start;background:var(--card);border:1px solid var(--hair);
+    border-radius:13px;padding:16px;margin-top:20px}
+  .rule .ic{color:var(--acc);margin-top:1px}.rule .ic svg{width:18px;height:18px}
+  .rule .rt{font-weight:600;margin-bottom:3px;font-size:13.5px;letter-spacing:-.015em}
+  .rule .rd{color:var(--mut);font-size:12.5px;line-height:1.58}
+  .opt{display:flex;align-items:center;gap:13px;padding:15px 2px}
+  .opt+.opt{border-top:1px solid var(--hair)}
+  .opt .ot{font-weight:550;font-size:13px}.opt .od{font-size:12px;color:var(--mut);margin-top:1px}
+  .activity{margin-top:20px}
+  .ahead{font:600 10.5px/1 var(--sans);letter-spacing:.16em;text-transform:uppercase;color:var(--faint);margin-bottom:14px}
+  .aitem{display:flex;align-items:center;gap:11px;padding:0 0 13px;font-size:12.5px;color:var(--fg2);letter-spacing:-.01em}
+  .aitem .t{font:500 11px/1 var(--mono);color:var(--faint);width:38px;flex:none}
+  .aitem svg{width:15px;height:15px;color:var(--mut);flex:none}
+  .aitem b{color:var(--fg);font-weight:560}
+
+  /* ---------- phone ---------- */
+  .phone{width:300px;height:620px;background:#000;border-radius:48px;padding:9px;
+    box-shadow:var(--shadow),0 0 0 1px #202228, inset 0 0 0 1px #000;position:relative}
+  .screen{position:absolute;inset:9px;border-radius:40px;overflow:hidden;background:var(--bg)}
+  .notch{position:absolute;top:13px;left:50%;transform:translateX(-50%);width:82px;height:23px;background:#000;border-radius:999px;z-index:6}
+  .sb{display:flex;justify-content:space-between;align-items:center;padding:17px 24px 0;font:600 12px/1 var(--sans);color:var(--fg)}
+  .sb .r{display:flex;gap:7px;align-items:center}.sb .r svg{width:15px;height:15px}
+  .pbody{padding:14px 15px 18px;height:100%;display:flex;flex-direction:column}
+  .hero{border:1px solid var(--hair);background:var(--card);border-radius:18px;padding:20px 16px 16px;text-align:center;margin:10px 0 16px;box-shadow:var(--hi)}
+  .hero .bud{color:var(--fg);margin:0 auto 11px;width:28px;height:28px}
+  .hero .ht{font-weight:600;font-size:14px;letter-spacing:-.02em}
+  .hero .hs{font-size:11.5px;color:var(--mut);margin-top:3px}
+  .batrow{display:flex;gap:7px;margin-top:16px}
+  .bbox{flex:1;border-radius:10px;padding:10px 0 9px;background:var(--card2)}
+  .bbox .l{font:600 9px/1 var(--sans);color:var(--faint);letter-spacing:.1em}
+  .bbox .v{font-weight:600;font-size:15px;margin-top:5px;letter-spacing:-.02em}
+  .nowline{display:flex;align-items:center;justify-content:center;gap:6px;font-size:12px;color:var(--mut);margin-bottom:14px}
+  .nowline b{color:var(--fg);font-weight:560}
+  .mrow{display:flex;align-items:center;gap:11px;background:var(--card);border:1px solid var(--hair);
+    border-radius:14px;padding:13px;margin-bottom:8px}
+  .mrow.holder{border-color:var(--acc-line)}
+  .mfoot{margin-top:auto;display:flex;align-items:center;gap:11px;background:var(--card);border:1px solid var(--hair);border-radius:14px;padding:14px}
+
+  /* sheet + notif */
+  .dim .pbody{filter:brightness(.4) saturate(.85)}
+  .scrim{position:absolute;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:flex-end;z-index:8}
+  .sheet{width:100%;background:var(--card2);border-top:1px solid var(--hair2);border-radius:26px 26px 0 0;padding:20px 18px 24px;box-shadow:0 -20px 50px -20px #000}
+  .grip{width:36px;height:4px;border-radius:999px;background:#33373f;margin:0 auto 16px}
+  .who{display:flex;align-items:center;gap:12px;margin-bottom:16px}
+  .sheet h4{margin:0 0 6px;font-size:17px;font-weight:620;letter-spacing:-.025em}
+  .sheet p{margin:0 0 20px;color:var(--mut);font-size:13px;line-height:1.55}
+  .btns{display:flex;gap:10px}
+  .btn{flex:1;display:flex;align-items:center;justify-content:center;gap:7px;padding:13px;border-radius:13px;
+    font-weight:600;font-size:13.5px;border:1px solid var(--hair2);color:var(--fg);background:transparent;letter-spacing:-.01em}
+  .btn svg{width:16px;height:16px}
+  .btn.primary{background:var(--acc);border-color:transparent;color:var(--acc-ink)}
+  .askpref{display:flex;align-items:center;gap:9px;justify-content:center;margin-top:16px;color:var(--mut);font-size:11.5px}
+
+  .notif{width:300px;background:var(--card2);border:1px solid var(--hair2);border-radius:20px;padding:14px;
+    box-shadow:var(--shadow)}
+  .nhead{display:flex;align-items:center;gap:7px;font-size:11px;color:var(--mut);margin-bottom:10px;font-weight:540}
+  .nhead svg{width:15px;height:15px;color:var(--acc)}
+  .notif .ntitle{font-weight:620;font-size:13.5px;letter-spacing:-.018em;margin-bottom:3px}
+  .nbody{font-size:12px;color:var(--mut);margin-bottom:13px;line-height:1.5}
+  .nbtns{display:flex;gap:8px}
+  .nbtn{flex:1;display:flex;align-items:center;justify-content:center;gap:5px;font-size:12.5px;font-weight:580;padding:9px;border-radius:10px;border:1px solid var(--hair2);color:var(--fg)}
+  .nbtn svg{width:13px;height:13px}
+  .nbtn.p{background:var(--acc);border-color:transparent;color:var(--acc-ink)}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-buds" viewBox="0 0 24 24"><path d="M7.5 5C5.2 6 3.75 8.3 3.75 11v4a2.25 2.25 0 0 0 4.5 0v-4"/><path d="M16.5 5c2.3 1 3.75 3.3 3.75 6v4a2.25 2.25 0 0 1-4.5 0v-4"/><path d="M7.5 7.3A8 8 0 0 1 12 6a8 8 0 0 1 4.5 1.3"/></symbol>
+  <symbol id="i-phone" viewBox="0 0 24 24"><rect x="7" y="3" width="10" height="18" rx="2.6"/><path d="M10.75 18h2.5"/></symbol>
+  <symbol id="i-laptop" viewBox="0 0 24 24"><rect x="4.5" y="5.5" width="15" height="9.5" rx="1.6"/><path d="M3 18.5h18"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8.5 6v12l9-6z" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-bt" viewBox="0 0 24 24"><path d="M8.5 7.5 15 17l-3.5 3V4l3.5 3-6.5 6.5"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.8"/><path d="M12 3v2.3M12 18.7V21M5.1 7l2 1.15M16.9 15.85l2 1.15M5.1 17l2-1.15M16.9 8.15l2-1.15"/></symbol>
+  <symbol id="i-switch" viewBox="0 0 24 24"><path d="M4.5 8.5h13l-3.2-3.2M19.5 15.5h-13l3.2 3.2"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7.5h8.5M16.5 7.5H20M4 16.5h3.5M11.5 16.5H20"/><circle cx="14.5" cy="7.5" r="2"/><circle cx="9.5" cy="16.5" r="2"/></symbol>
+  <symbol id="i-activity" viewBox="0 0 24 24"><path d="M3.5 12h3.5l2-6 4 12 2-6h5"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.2 4.2L19 6.8"/></symbol>
+  <symbol id="i-undo" viewBox="0 0 24 24"><path d="M4 9h5.5M4 9V3.5M4 9a8 8 0 1 1-1.6 4.8"/></symbol>
+  <symbol id="i-call" viewBox="0 0 24 24"><path d="M6 3.5h3l1.3 4.3-2 1.4a11 11 0 0 0 4.5 4.5l1.4-2 4.3 1.3V20a2 2 0 0 1-2.2 2A16.5 16.5 0 0 1 4 5.7 2 2 0 0 1 6 3.5z"/></symbol>
+  <symbol id="i-wifi" viewBox="0 0 24 24"><path d="M3 9a14 14 0 0 1 18 0M6 12.5a9.5 9.5 0 0 1 12 0M9 16a5 5 0 0 1 6 0"/><circle cx="12" cy="19.3" r=".7" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-batt" viewBox="0 0 24 24"><rect x="2.5" y="8.5" width="16" height="7" rx="2.2"/><path d="M21 11.5v3"/><rect x="4.5" y="10.5" width="9" height="3" rx="1" fill="currentColor" stroke="none"/></symbol>
+</svg>
+
+<div class="wrap">
+  <div class="masthead">
+    <span class="logo"><svg class="mark i"><use href="#i-buds"/></svg>BudSync</span>
+    <span class="ver">design v3</span>
+  </div>
+  <p class="lede">A self-hosted seamless-switch controller for Galaxy Buds — look-and-feel for the desktop and mobile apps, with the optional switch confirmation.</p>
+
+  <div class="seclabel">Desktop · menu-bar</div>
+  <div class="grid">
+    <div class="col">
+      <div class="menubar">
+        <div class="mb-head">
+          <span class="tile md"><svg class="i"><use href="#i-buds"/></svg></span>
+          <div class="grow"><div class="nm">Galaxy Buds2 Pro</div><div class="sub">Connected · multipoint</div></div>
+          <span class="batt tnum"><svg class="i"><use href="#i-batt"/></svg>88%</span>
+        </div>
+        <div class="sep"></div>
+        <div class="flow">
+          <div class="fnode"><span class="tile"><svg class="i"><use href="#i-phone"/></svg></span><small>Phone</small></div>
+          <div class="conn dash"></div>
+          <div class="fnode on"><span class="tile"><svg class="i"><use href="#i-buds"/></svg></span><small>Buds</small></div>
+          <div class="conn live"></div>
+          <div class="fnode on"><span class="tile"><svg class="i"><use href="#i-laptop"/></svg></span><small>This Mac</small></div>
+        </div>
+        <div class="sep"></div>
+        <div class="mb-list">
+          <div class="drow"><span class="tile sm"><svg class="i"><use href="#i-phone"/></svg></span><div class="grow"><div class="nm">Phone</div><div class="sub">Connected · idle</div></div><span class="dot idle"></span></div>
+          <div class="drow hl"><span class="tile sm"><svg class="i"><use href="#i-laptop"/></svg></span><div class="grow"><div class="nm">This Mac</div><div class="sub">Playing · holds audio</div></div><span class="chip now"><svg viewBox="0 0 24 24"><use href="#i-play"/></svg>Active</span></div>
+        </div>
+        <div class="sep"></div>
+        <div class="mb-foot"><span class="sw on"><i></i></span><span class="lbl">Auto-switch</span><span class="grow"></span><span class="ghost"><svg class="i"><use href="#i-gear"/></svg>Settings</span></div>
+      </div>
+      <p class="cap">Lives in the tray. The flow strip reads left-to-right — a solid line marks the live audio path, dotted is merely connected. One switch, a battery read-out, nothing competing for attention. Click a row to force the buds there.</p>
+    </div>
+
+    <div class="col">
+      <div class="win">
+        <div class="tbar"><span class="tdot"></span><span class="tdot"></span><span class="tdot"></span><span class="tt">BudSync</span></div>
+        <div class="wmain">
+          <div class="nav">
+            <a class="sel"><svg class="i"><use href="#i-switch"/></svg>Switching</a>
+            <a><svg class="i"><use href="#i-buds"/></svg>Buds</a>
+            <a><svg class="i"><use href="#i-sliders"/></svg>Sound</a>
+            <a><svg class="i"><use href="#i-activity"/></svg>Activity</a>
+            <a><svg class="i"><use href="#i-gear"/></svg>Settings</a>
+          </div>
+          <div class="content">
+            <div class="ctitle">Switching</div>
+            <div class="csub">Decide which device holds the buds, and when.</div>
+            <div class="cards">
+              <div class="dcard"><div class="top"><span class="tile md"><svg class="i"><use href="#i-phone"/></svg></span><div class="grow"><div class="nm">Phone</div><div class="sub">Connected</div></div></div><div class="meta"><span class="dot idle"></span><span class="sub">Not playing</span></div></div>
+              <div class="dcard holder"><div class="top"><span class="tile md acc"><svg class="i"><use href="#i-laptop"/></svg></span><div class="grow"><div class="nm">This Mac</div><div class="sub">Connected</div></div><span class="chip now"><svg viewBox="0 0 24 24"><use href="#i-play"/></svg>Active</span></div><div class="meta"><span class="dot play"></span><span class="sub">Playing — Spotify</span></div></div>
+            </div>
+            <div class="rule"><span class="ic"><svg class="i"><use href="#i-switch"/></svg></span><div><div class="rt">Newest to play wins</div><div class="rd">The last device to start audio takes the buds — unless the other is already actively playing. Calls always take priority.</div></div></div>
+            <div class="opt"><span class="sw on"><i></i></span><div class="grow"><div class="ot">Ask before interrupting</div><div class="od">Prompt when a switch would cut off audio that's already playing</div></div></div>
+            <div class="opt"><span class="sw"><i></i></span><div class="grow"><div class="ot">Never switch during calls</div><div class="od">Keep the buds in place while you're on a call</div></div></div>
+            <div class="activity">
+              <div class="ahead">Recent</div>
+              <div class="aitem"><span class="t tnum">14:02</span><svg class="i"><use href="#i-laptop"/></svg><span><b>Mac</b> took the buds — phone was idle</span></div>
+              <div class="aitem"><span class="t tnum">13:40</span><svg class="i"><use href="#i-phone"/></svg><span>Stayed on <b>phone</b> — you kept it when asked</span></div>
+              <div class="aitem"><span class="t tnum">11:18</span><svg class="i"><use href="#i-call"/></svg><span><b>Phone</b> took the buds — incoming call</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <p class="cap">The window for setup and history. Live device cards (the holder carries an <b>Active</b> chip), the rule stated once with its two optional toggles, and a log that explains <b>why</b> each switch happened.</p>
+    </div>
+  </div>
+
+  <div class="seclabel">Mobile · main &amp; the optional prompt</div>
+  <div class="grid">
+    <div class="col">
+      <div class="phone">
+        <span class="notch"></span>
+        <div class="screen">
+          <div class="sb"><span class="tnum">9:41</span><span class="r"><svg class="i"><use href="#i-wifi"/></svg><svg class="i"><use href="#i-batt"/></svg></span></div>
+          <div class="pbody">
+            <div class="hero">
+              <svg class="i bud"><use href="#i-buds"/></svg>
+              <div class="ht">Galaxy Buds2 Pro</div>
+              <div class="hs">Connected · multipoint</div>
+              <div class="batrow"><div class="bbox"><div class="l">LEFT</div><div class="v tnum">86%</div></div><div class="bbox"><div class="l">RIGHT</div><div class="v tnum">88%</div></div><div class="bbox"><div class="l">CASE</div><div class="v tnum">60%</div></div></div>
+            </div>
+            <div class="nowline">Buds on <b>This phone</b></div>
+            <div class="mrow holder"><span class="tile md acc"><svg class="i"><use href="#i-phone"/></svg></span><div class="grow"><div class="nm">This phone</div><div class="sub">Playing · holds audio</div></div><span class="dot play"></span></div>
+            <div class="mrow"><span class="tile md"><svg class="i"><use href="#i-laptop"/></svg></span><div class="grow"><div class="nm">Desktop</div><div class="sub">Connected · idle</div></div><span class="dot idle"></span></div>
+            <div class="mfoot"><span class="sw on"><i></i></span><div class="grow"><div class="nm">Auto-switch</div><div class="sub">Ask before interrupting</div></div></div>
+          </div>
+        </div>
+      </div>
+      <p class="cap">Battery per side up top, a quiet <b>Buds on: …</b> status, then a card per device with live state. The holder is outlined in accent. Tap a card to move the buds by hand.</p>
+    </div>
+
+    <div class="col">
+      <div class="phone dim">
+        <span class="notch"></span>
+        <div class="screen">
+          <div class="sb"><span class="tnum">9:41</span><span class="r"><svg class="i"><use href="#i-wifi"/></svg><svg class="i"><use href="#i-batt"/></svg></span></div>
+          <div class="pbody">
+            <div class="hero"><svg class="i bud"><use href="#i-buds"/></svg><div class="ht">Galaxy Buds2 Pro</div><div class="hs">Connected</div></div>
+            <div class="nowline">Buds on <b>This phone</b></div>
+          </div>
+          <div class="scrim">
+            <div class="sheet">
+              <div class="grip"></div>
+              <div class="who"><span class="tile lg acc"><svg class="i"><use href="#i-laptop"/></svg></span><div><div class="nm" style="font-size:14px">Desktop wants to play</div><div class="sub">You're playing audio on this phone</div></div></div>
+              <h4>Move Buds to Desktop?</h4>
+              <p>Audio on this phone will pause and the buds will switch over.</p>
+              <div class="btns"><span class="btn primary"><svg class="i"><use href="#i-switch"/></svg>Move</span><span class="btn">Keep here</span></div>
+              <div class="askpref"><span class="sw sm"><i></i></span>Don't ask again · keep the playing device</div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <p class="cap">The optional confirmation. It appears <b>only</b> when a switch would interrupt audio already playing. The default action leads; "Keep here" dismisses; the small toggle turns the prompt off and sets a default.</p>
+    </div>
+
+    <div class="col">
+      <div style="display:flex;flex-direction:column;gap:20px">
+        <div class="notif">
+          <div class="nhead"><svg class="i"><use href="#i-buds"/></svg>BudSync · now</div>
+          <div class="ntitle">Desktop wants the buds</div>
+          <div class="nbody">You're playing on this phone. Switch audio to Desktop?</div>
+          <div class="nbtns"><span class="nbtn p">Switch</span><span class="nbtn">Keep here</span></div>
+        </div>
+        <div class="notif">
+          <div class="nhead"><svg class="i" style="color:var(--ok)"><use href="#i-check"/></svg>BudSync</div>
+          <div class="ntitle">Buds moved to Desktop</div>
+          <div class="nbody">Phone was idle — no interruption.</div>
+          <div class="nbtns" style="max-width:120px"><span class="nbtn"><svg class="i"><use href="#i-undo"/></svg>Undo</span></div>
+        </div>
+      </div>
+      <p class="cap"><b>Top:</b> the same choice as a heads-up notification, answerable from the lock screen. <b>Bottom:</b> when nothing was interrupted it just switches and says so, with an Undo — no question. The prompt is reserved for the "both busy" case, so it never nags.</p>
+    </div>
+  </div>
+</div>
+</body>
+</html>

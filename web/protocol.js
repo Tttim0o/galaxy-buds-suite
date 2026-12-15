@@ -1,0 +1,228 @@
+// Galaxy Buds RFCOMM/SPP protocol — ported from GalaxyBudsClient (timschneeb/GalaxyBudsClient, GPL-3.0)
+// Message/SppMessage.cs, Utils/Crc16.cs, Message/SppMessageEnums.cs, Model/Specifications/*
+
+export const UUID = {
+  SppLegacy: '00001102-0000-1000-8000-00805f9b34fd', // Buds (2019)
+  SppStandard: '00001101-0000-1000-8000-00805f9b34fb', // Buds+, Live, Pro
+  SppNew: '2e73a4ad-332d-41fc-90e2-16bef06523f2', // Buds2 and newer
+};
+
+export const MsgId = {
+  STATUS_UPDATED: 96,
+  EXTENDED_STATUS_UPDATED: 97,
+  VERSION_INFO: 99,
+  UNIVERSAL_MSG_ID_ACKNOWLEDGEMENT: 66,
+  DEBUG_GET_ALL_DATA: 38,
+  PAUSE_MEDIA_WHEN_ONE_BUD_REMOVED: 108,
+  NOISE_CONTROLS_UPDATE: 119,
+  NOISE_CONTROLS: 120,
+  SET_DETECT_CONVERSATIONS: 122,
+  SET_AMBIENT_MODE: 128,
+  AMBIENT_MODE_UPDATED: 129,
+  NOISE_REDUCTION_LEVEL: 131,
+  AMBIENT_VOLUME: 132,
+  EQUALIZER: 134,
+  MANAGER_INFO: 136,
+  LOCK_TOUCHPAD: 144,
+  TOUCH_UPDATED: 145,
+  SET_TOUCHPAD_OPTION: 146,
+  SET_NOISE_REDUCTION: 152,
+  NOISE_REDUCTION_MODE_UPDATE: 155,
+  FIND_MY_EARBUDS_START: 160,
+  FIND_MY_EARBUDS_STOP: 161,
+  MUTE_EARBUD: 162,
+  MUTE_EARBUD_STATUS_UPDATED: 163,
+  SET_SEAMLESS_CONNECTION: 175,
+  SET_SPATIAL_AUDIO: 124,
+  SET_TOUCHPAD_OTHER_OPTION: 147,
+  SPATIAL_AUDIO_DATA: 194,
+  SPATIAL_AUDIO_CONTROL: 195,
+};
+export const MsgName = Object.fromEntries(Object.entries(MsgId).map(([k, v]) => [v, k]));
+
+// Per-model spec subset. noise: 'modes' (NOISE_CONTROLS 0..3), 'ambient' (SET_AMBIENT_MODE bool), 'anc' (SET_NOISE_REDUCTION bool)
+// touch: touchpad-option byte map. lock: 'simple' | 'advanced' | 'advancedCalls' | null
+const STD_TOUCH = { 'Voice assistant': 1, 'Noise controls': 2, 'Volume': 3, 'Spotify': 4, 'Custom (left)': 5, 'Custom (right)': 6 };
+export const MODELS = {
+  Buds:     { name: 'Galaxy Buds (2019)', uuid: UUID.SppLegacy,  legacy: true, noise: 'ambient', ambientMax: 4, adaptive: false, touch: { 'Voice assistant': 1, 'Ambient sound': 2, 'Volume': 3, 'Spotify': 4 }, lock: 'simple' },
+  BudsPlus: { name: 'Galaxy Buds+',       uuid: UUID.SppStandard, noise: 'ambient', ambientMax: 2, adaptive: false, touch: { 'Voice assistant': 0, 'Quick ambient': 1, 'Volume': 2, 'Ambient sound': 3, 'Spotify': 4 }, lock: 'simple' },
+  BudsLive: { name: 'Galaxy Buds Live',   uuid: UUID.SppStandard, noise: 'anc',     ambientMax: 0, adaptive: false, touch: { 'Voice assistant': 1, 'ANC': 2, 'Volume': 3, 'Spotify': 4 }, lock: 'simple' },
+  BudsPro:  { name: 'Galaxy Buds Pro',    uuid: UUID.SppStandard, noise: 'modes',   ambientMax: 3, adaptive: false, touch: STD_TOUCH, lock: 'simple', ancLevel: true },
+  Buds2:    { name: 'Galaxy Buds2',       uuid: UUID.SppNew, noise: 'modes', ambientMax: 2, adaptive: false, touch: STD_TOUCH, lock: 'advanced' },
+  Buds2Pro: { name: 'Galaxy Buds2 Pro',   uuid: UUID.SppNew, noise: 'modes', ambientMax: 2, adaptive: false, touch: STD_TOUCH, lock: 'advancedCalls' },
+  BudsFe:   { name: 'Galaxy Buds FE',     uuid: UUID.SppNew, noise: 'modes', ambientMax: 2, adaptive: false, touch: STD_TOUCH, lock: 'advancedCalls' },
+  BudsCore: { name: 'Galaxy Buds Core',   uuid: UUID.SppNew, noise: 'modes', ambientMax: 2, adaptive: false, touch: STD_TOUCH, lock: 'advancedCalls' },
+  Buds3:    { name: 'Galaxy Buds3',       uuid: UUID.SppNew, noise: 'modes', ambientMax: 2, adaptive: true,  touch: STD_TOUCH, lock: 'advancedCalls' },
+  Buds3Pro: { name: 'Galaxy Buds3 Pro',   uuid: UUID.SppNew, noise: 'modes', ambientMax: 2, adaptive: true,  touch: STD_TOUCH, lock: 'advancedCalls' },
+  Buds3Fe:  { name: 'Galaxy Buds3 FE',    uuid: UUID.SppNew, noise: 'modes', ambientMax: 2, adaptive: true,  touch: STD_TOUCH, lock: 'advancedCalls' },
+  Buds4:    { name: 'Galaxy Buds4',       uuid: UUID.SppNew, noise: 'modes', ambientMax: 4, adaptive: true,  touch: STD_TOUCH, lock: null },
+  Buds4Pro: { name: 'Galaxy Buds4 Pro',   uuid: UUID.SppNew, noise: 'modes', ambientMax: 4, adaptive: true,  touch: STD_TOUCH, lock: null },
+};
+
+const SOM = 0xfd, EOM = 0xdd, LEGACY_SOM = 0xfe, LEGACY_EOM = 0xee;
+
+// CRC-16/CCITT (XMODEM: poly 0x1021, init 0), same table as Utils/Crc16.cs
+const CRC_TAB = (() => {
+  const t = new Uint16Array(256);
+  for (let i = 0; i < 256; i++) {
+    let c = i << 8;
+    for (let j = 0; j < 8; j++) c = c & 0x8000 ? ((c << 1) ^ 0x1021) & 0xffff : (c << 1) & 0xffff;
+    t[i] = c;
+  }
+  return t;
+})();
+export function crc16(bytes) {
+  let crc = 0;
+  for (const b of bytes) crc = (CRC_TAB[((crc >> 8) ^ b) & 0xff] ^ (crc << 8)) & 0xffff;
+  return crc;
+}
+
+export function encode(modelKey, id, payload = [], isResponse = false) {
+  const legacy = MODELS[modelKey]?.legacy;
+  const size = 1 + payload.length + 2; // id + payload + crc
+  const out = [legacy ? LEGACY_SOM : SOM];
+  if (legacy) out.push(isResponse ? 1 : 0, size & 0xff);
+  else out.push(size & 0xff, ((size >> 8) & 0xff) | (isResponse ? 0x10 : 0));
+  const crc = crc16([id, ...payload]);
+  out.push(id, ...payload, crc & 0xff, crc >> 8, legacy ? LEGACY_EOM : EOM);
+  return Uint8Array.from(out);
+}
+
+// Streaming decoder: feed() raw bytes, returns array of {id, type, payload}
+export class Decoder {
+  constructor(modelKey) { this.legacy = !!MODELS[modelKey]?.legacy; this.buf = []; }
+  feed(chunk) {
+    for (const b of chunk) this.buf.push(b);
+    const som = this.legacy ? LEGACY_SOM : SOM, eom = this.legacy ? LEGACY_EOM : EOM;
+    const msgs = [];
+    while (this.buf.length) {
+      const start = this.buf.indexOf(som);
+      if (start < 0) { this.buf.length = 0; break; }
+      if (start > 0) this.buf.splice(0, start);
+      if (this.buf.length < 4) break;
+      let size, type, fragment = false;
+      if (this.legacy) { type = this.buf[1]; size = this.buf[2]; }
+      else {
+        const h = this.buf[1] | (this.buf[2] << 8);
+        fragment = (h & 0x2000) !== 0; type = (h & 0x1000) ? 1 : 0; size = h & 0x3ff;
+      }
+      const total = 3 + size + 1;
+      if (size < 3 || size > 1000) { this.buf.shift(); continue; }
+      if (this.buf.length < total) break;
+      const frame = this.buf.slice(0, total);
+      const body = frame.slice(3, 3 + size); // id + payload + crc(lo,hi)
+      const id = body[0];
+      const payload = body.slice(1, -2);
+      const crcGot = body[size - 2] | (body[size - 1] << 8);
+      if (frame[total - 1] !== eom || crc16([id, ...payload]) !== crcGot) { this.buf.shift(); continue; }
+      this.buf.splice(0, total);
+      msgs.push({ id, type, fragment, payload: Uint8Array.from(payload) });
+    }
+    return msgs;
+  }
+}
+
+export const PLACEMENT = { 0: 'Disconnected', 1: 'Wearing', 2: 'Not wearing', 3: 'In case', 4: 'Case closed' };
+export const NOISE_MODE = { 0: 'Off', 1: 'ANC', 2: 'Ambient', 3: 'Adaptive' };
+export const EQ_PRESETS = ['Normal', 'Bass boost', 'Soft', 'Dynamic', 'Clear', 'Treble boost'];
+
+// Decode the subset of fields we show. Mirrors StatusUpdateDecoder / ExtendedStatusUpdateDecoder.
+export function parseStatus(modelKey, id, p) {
+  const s = {};
+  const legacyWear = (w) => ({ 0: ['Not wearing', 'Not wearing'], 1: ['Wearing', 'Not wearing'], 16: ['Not wearing', 'Wearing'], 17: ['Wearing', 'Wearing'] }[w] ?? ['?', '?']);
+  if (id === MsgId.STATUS_UPDATED) {
+    if (modelKey === 'Buds') {
+      Object.assign(s, { batteryL: p[1], batteryR: p[2], coupled: !!p[3] });
+      [s.placementL, s.placementR] = legacyWear(p[5]);
+    } else {
+      Object.assign(s, { revision: p[0], batteryL: p[1], batteryR: p[2], coupled: !!p[3],
+        placementL: PLACEMENT[p[5] >> 4], placementR: PLACEMENT[p[5] & 15], batteryCase: p[6] });
+      if (p.length > 7) { s.chargingL = !!(p[7] & 16); s.chargingR = !!(p[7] & 4); s.chargingCase = !!(p[7] & 1); }
+    }
+  } else if (id === MsgId.EXTENDED_STATUS_UPDATED) {
+    Object.assign(s, { revision: p[0], batteryL: p[2], batteryR: p[3], coupled: !!p[4] });
+    if (modelKey === 'Buds') {
+      [s.placementL, s.placementR] = legacyWear(p[6]);
+      s.ambient = !!p[7]; s.ambientVolume = p[9];
+      s.eq = p[10] ? Math.max(0, p[11] - 5 + 1) : 0;
+      s.touchLock = !!p[12];
+    } else {
+      s.placementL = PLACEMENT[p[6] >> 4]; s.placementR = PLACEMENT[p[6] & 15]; s.batteryCase = p[7];
+      if (modelKey === 'BudsPlus') {
+        s.ambient = !!p[8]; s.ambientVolume = p[9]; s.eq = p[11]; s.touchLock = !!p[12];
+      } else {
+        s.eq = p[9];
+        if (MODELS[modelKey].lock === 'simple') s.touchLock = p[10] === 1;
+        else if (MODELS[modelKey].lock) s.touchLock = !(p[10] & 0x80); // bit7 = touch enabled
+        if (modelKey === 'BudsLive') s.noiseMode = p[12] === 1 ? 1 : 0;
+        else s.noiseMode = p[12];
+      }
+    }
+  } else if (id === MsgId.NOISE_CONTROLS_UPDATE) {
+    s.noiseMode = p[0];
+  } else if (id === MsgId.AMBIENT_MODE_UPDATED) {
+    s.ambient = p[0] === 1;
+  } else if (id === MsgId.NOISE_REDUCTION_MODE_UPDATE) {
+    s.noiseMode = p[0] === 1 ? 1 : 0;
+  }
+  return s;
+}
+
+// High-level command builders → [id, payload]
+export const Cmd = {
+  managerInfo: () => [MsgId.MANAGER_INFO, [1, 1 /* Samsung */, 34 /* Android SDK */]],
+  requestAll: () => [MsgId.DEBUG_GET_ALL_DATA, []],
+  noiseMode: (m, mode) => {
+    const k = MODELS[m].noise;
+    if (k === 'modes') return [MsgId.NOISE_CONTROLS, [mode]];
+    if (k === 'ambient') return [MsgId.SET_AMBIENT_MODE, [mode === 2 ? 1 : 0]];
+    return [MsgId.SET_NOISE_REDUCTION, [mode === 1 ? 1 : 0]];
+  },
+  ambientVolume: (v) => [MsgId.AMBIENT_VOLUME, [v]],
+  ancLevelHigh: (on) => [MsgId.NOISE_REDUCTION_LEVEL, [on ? 1 : 0]],
+  equalizer: (m, preset /* 0 = Normal, 1..5 */) =>
+    m === 'Buds' ? [MsgId.EQUALIZER, [preset ? 1 : 0, preset ? preset - 1 + 5 : 5]] : [MsgId.EQUALIZER, [preset]],
+  touchLock: (m, locked) => {
+    const k = MODELS[m].lock;
+    if (k === 'simple') return [MsgId.LOCK_TOUCHPAD, [locked ? 1 : 0]];
+    // [touch enabled, tap, double tap, triple tap, hold, (double tap in call, hold in call)] — gestures left on
+    const p = [locked ? 0 : 1, 1, 1, 1, 1];
+    if (k === 'advancedCalls') p.push(1, 1);
+    return [MsgId.LOCK_TOUCHPAD, p];
+  },
+  touchHold: (l, r) => [MsgId.SET_TOUCHPAD_OPTION, [l, r]],
+  findStart: () => [MsgId.FIND_MY_EARBUDS_START, []],
+  findStop: () => [MsgId.FIND_MY_EARBUDS_STOP, []],
+  mute: (l, r) => [MsgId.MUTE_EARBUD, [l ? 1 : 0, r ? 1 : 0]],
+  detectConversations: (on) => [MsgId.SET_DETECT_CONVERSATIONS, [on ? 1 : 0]],
+  autoPause: (on) => [MsgId.PAUSE_MEDIA_WHEN_ONE_BUD_REMOVED, [on ? 1 : 0]],
+  seamless: (on) => [MsgId.SET_SEAMLESS_CONNECTION, [on ? 0 : 1]], // inverted on the wire
+};
+
+// ---------- Head tracking (Message/SpatialSensorManager.cs, Decoder/SpatialAudioDataDecoder.cs) ----------
+// Models with a spatial sensor. Buds2 / Buds Live only with newer firmware.
+export const HEAD_TRACKING = new Set(['BudsLive', 'BudsPro', 'Buds2', 'Buds2Pro', 'Buds3', 'Buds3Pro', 'Buds4', 'Buds4Pro']);
+export const SpatialCtl = { Attach: 0, Detach: 1, AttachSuccess: 2, DetachSuccess: 3, KeepAlive: 4, QuerySensorSupported: 6,
+  SpatialBufOn: 7, SpatialBufOff: 8, ManualGyrocalStart: 10, ManualGyrocalCancel: 11 };
+export const SpatialEvt = { 32: 'GRV', 33: 'WearOn', 34: 'WearOff', 35: 'GyroCal', 36: 'SensorStuck', 37: 'SensorSupported',
+  38: 'GyroBiasExistence', 39: 'ManualGyrocalReady', 40: 'ManualGyrocalNotReady', 41: 'GyroCalFail' };
+
+const isBuds4 = (m) => m === 'Buds4' || m === 'Buds4Pro';
+export const Spatial = {
+  // Buds4 expects [360 audio, head tracking]; older models a single byte
+  enable: (m, on) => [MsgId.SET_SPATIAL_AUDIO, isBuds4(m) ? [1, on ? 1 : 0] : [on ? 1 : 0]],
+  control: (code) => [MsgId.SPATIAL_AUDIO_CONTROL, [code]],
+};
+
+const i16 = (p, o) => { const v = p[o] | (p[o + 1] << 8); return v & 0x8000 ? v - 0x10000 : v; };
+// Returns {event, quat:[x,y,z,w]} for GRV, {event, bias:[..]} for gyro cal, etc.
+export function parseSpatial(p) {
+  const event = SpatialEvt[p[0]] ?? `Unknown(${p[0]})`;
+  const d = p.subarray(1);
+  if (p[0] === 32 && d.length >= 9)
+    return { event, quat: [0, 2, 4, 6].map((o) => i16(d, o) / 10000), flag: d[8] === 0 };
+  if (p[0] === 35 && d.length >= 6) return { event, bias: [i16(d, 0), i16(d, 2), i16(d, 4)] };
+  return { event, raw: d };
+}
+
+export const hex = (a) => Array.from(a, (b) => b.toString(16).padStart(2, '0')).join(' ');

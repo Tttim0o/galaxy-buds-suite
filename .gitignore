@@ -1,0 +1,19 @@
+# Rust
+/budsync/target/
+**/target/
+
+# Android
+/budsync/android/local.properties
+/budsync/android/.gradle/
+/budsync/android/build/
+/budsync/android/app/build/
+/budsync/android/.idea/
+*.apk
+*.aab
+
+# Tooling / editor / OS
+/.claude/
+.idea/
+.vscode/
+.DS_Store
+*.swp

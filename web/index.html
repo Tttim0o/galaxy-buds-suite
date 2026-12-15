@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Galaxy Buds Web Control</title>
+<style>
+  :root { --bg:#0f1115; --card:#181b22; --fg:#e8eaf0; --mut:#8b92a5; --acc:#4f8cff; --ok:#3ccf7a; --bad:#ff5d5d; --line:#262a35; }
+  @media (prefers-color-scheme: light) { :root { --bg:#f3f4f8; --card:#fff; --fg:#151821; --mut:#636a7c; --line:#e1e4ec; } }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.45 system-ui, sans-serif; background:var(--bg); color:var(--fg); }
+  main { max-width: 920px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--mut); margin: 0 0 12px; }
+  .sub { color: var(--mut); margin: 0 0 20px; }
+  .grid { display:grid; grid-template-columns: repeat(auto-fit, minmax(260px,1fr)); gap: 14px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:16px; }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin: 6px 0; }
+  .row label { flex:1; }
+  button, select, input[type=text] { font:inherit; color:var(--fg); background:transparent; border:1px solid var(--line); border-radius:9px; padding:7px 12px; }
+  button { cursor:pointer; }
+  button.primary { background:var(--acc); border-color:var(--acc); color:#fff; }
+  button.sel { background:var(--acc); border-color:var(--acc); color:#fff; }
+  button:disabled, select:disabled, input:disabled { opacity:.45; cursor:not-allowed; }
+  .seg { display:flex; flex-wrap:wrap; gap:6px; }
+  .bat { display:flex; gap:12px; }
+  .bat > div { flex:1; text-align:center; padding:10px 4px; border:1px solid var(--line); border-radius:10px; }
+  .bat b { display:block; font-size:24px; }
+  .bat small { color:var(--mut); display:block; min-height:1.3em; }
+  .dot { width:9px; height:9px; border-radius:50%; background:var(--bad); display:inline-block; }
+  .dot.on { background:var(--ok); }
+  #log { font: 12px/1.4 ui-monospace, monospace; height: 220px; overflow:auto; white-space:pre-wrap; color:var(--mut); }
+  .warn { border-color:#c9a227; color:#c9a227; }
+  .hidden { display:none !important; }
+  input[type=range] { width:100%; }
+  .mouse { display:grid; grid-template-columns: 220px 1fr; gap:14px; }
+  @media (max-width: 640px) { .mouse { grid-template-columns: 1fr; } }
+  #viz { width:220px; height:180px; border:1px solid var(--line); border-radius:10px; }
+  .stats { font: 12px/1.6 ui-monospace, monospace; color: var(--mut); white-space: pre; }
+  #pad { position:relative; height:260px; border:1px dashed var(--line); border-radius:12px; overflow:hidden; margin-top:10px; }
+  #vcursor { position:absolute; left:-8px; top:-8px; width:16px; height:16px; border-radius:50%; background:var(--acc); box-shadow:0 0 0 3px #4f8cff55; pointer-events:none; }
+  #vcursor.flash { background:var(--ok); box-shadow:0 0 0 8px #3ccf7a55; }
+  .target { position:absolute; width:56px; height:56px; border-radius:50%; border:2px solid var(--mut); }
+  .target.hit { background:var(--ok); border-color:var(--ok); }
+  .kv { display:grid; grid-template-columns: 1fr auto; gap: 2px 10px; align-items:center; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Galaxy Buds Web Control</h1>
+  <p class="sub">Talks to your earbuds over Bluetooth RFCOMM through the Web Serial API, using the protocol from GalaxyBudsClient.</p>
+
+  <div id="unsupported" class="card warn hidden">
+    Your browser lacks Web Serial over Bluetooth. Use desktop Chrome or Edge 117+ (Windows, macOS, Linux, ChromeOS), and open this page from <code>localhost</code> or HTTPS.
+  </div>
+
+  <div class="card" style="margin-bottom:14px">
+    <div class="row">
+      <span class="dot" id="dot"></span>
+      <select id="model"></select>
+      <button class="primary" id="connect">Connect</button>
+      <button id="disconnect" disabled>Disconnect</button>
+      <button id="refresh" disabled>Refresh status</button>
+    </div>
+    <div class="row" style="color:var(--mut);font-size:13px">Pair the buds with your computer in the OS Bluetooth settings first, then pick them in the browser's port chooser.</div>
+  </div>
+
+  <div class="grid" id="controls">
+    <section class="card">
+      <h2>Battery</h2>
+      <div class="bat">
+        <div><span>Left</span><b id="batL">–</b><small id="plL"></small></div>
+        <div><span>Right</span><b id="batR">–</b><small id="plR"></small></div>
+        <div><span>Case</span><b id="batC">–</b><small id="plC"></small></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Noise control</h2>
+      <div class="seg" id="noise"></div>
+      <div id="ambientBox" style="margin-top:12px">
+        <div class="row"><label>Ambient volume <span id="ambVal"></span></label></div>
+        <input type="range" id="ambient" min="0" max="2" step="1">
+      </div>
+      <div class="row" id="ancLevelRow"><label for="ancHigh">ANC level high</label><input type="checkbox" id="ancHigh"></div>
+    </section>
+
+    <section class="card">
+      <h2>Equalizer</h2>
+      <div class="seg" id="eq"></div>
+    </section>
+
+    <section class="card">
+      <h2>Touch</h2>
+      <div class="row" id="lockRow"><label for="lock">Lock touchpad</label><input type="checkbox" id="lock"></div>
+      <div class="row"><label>Touch &amp; hold left</label><select id="holdL"></select></div>
+      <div class="row"><label>Touch &amp; hold right</label><select id="holdR"></select></div>
+    </section>
+
+    <section class="card">
+      <h2>Find my earbuds</h2>
+      <div class="row"><button id="findStart">Start beeping</button><button id="findStop">Stop</button></div>
+      <div class="row"><label for="muteL">Mute left</label><input type="checkbox" id="muteL"></div>
+      <div class="row"><label for="muteR">Mute right</label><input type="checkbox" id="muteR"></div>
+    </section>
+
+    <section class="card">
+      <h2>Options</h2>
+      <div class="row"><label for="autoPause">Pause media when a bud is removed</label><input type="checkbox" id="autoPause"></div>
+      <div class="row"><label for="detectConv">Detect conversations</label><input type="checkbox" id="detectConv"></div>
+      <div class="row"><label for="seamless">Seamless connection</label><input type="checkbox" id="seamless"></div>
+    </section>
+  </div>
+
+  <section class="card" style="margin-top:14px" id="mouseCard">
+    <h2>Air mouse (head tracking)</h2>
+    <div class="row">
+      <button id="trackStart" disabled>Start head tracking</button>
+      <button id="trackStop" disabled>Stop</button>
+      <button id="detect">Detect axes</button>
+      <button id="recenter">Recenter</button>
+      <button id="gyroCal">Calibrate gyro</button>
+      <span>Cursor: <b id="clutchState"></b></span>
+    </div>
+    <div class="row" id="detectMsg" style="color:var(--mut);font-size:13px">Keep the bud still for calibration. Out of your ear, cover its inner proximity sensor with a fingertip or tape so it thinks it is worn.</div>
+    <div class="mouse">
+      <div>
+        <canvas id="viz" width="440" height="360"></canvas>
+        <div class="stats">rate     <span id="rate">–</span> Hz
+speed    <span id="speed">–</span> °/s
+gyro xyz <span id="gyro">–</span> °/s
+pitch    <span id="pitch">–</span> °
+event    <span id="sensorEvt">–</span></div>
+      </div>
+      <div>
+        <div class="kv">
+          <label>Horizontal from</label><span><select id="hSrc"></select> <label><input type="checkbox" id="hInv"> invert</label></span>
+          <label>Vertical from</label><span><select id="vSrc"></select> <label><input type="checkbox" id="vInv"> invert</label></span>
+          <label>Sensitivity (px/°) <b id="sensVal"></b></label><input type="range" id="sens" min="2" max="100" step="1">
+          <label>Acceleration <b id="accelVal"></b></label><input type="range" id="accel" min="0" max="2" step="0.1">
+          <label>Dead zone (°/s) <b id="deadVal"></b></label><input type="range" id="dead" min="0" max="30" step="1">
+          <label>Smoothing <b id="smoothVal"></b></label><input type="range" id="smooth" min="0" max="0.9" step="0.05">
+        </div>
+        <div class="row" style="margin-top:8px">
+          <label><input type="checkbox" id="tapClick"> Tap bud to click</label>
+          <label><input type="checkbox" id="helper"> Move system cursor</label>
+          <span style="color:var(--mut)">helper port <input type="text" id="helperPort" value="8766" style="width:64px"> <span id="helperState">off</span></span>
+          <button id="resetCfg">Reset settings</button>
+        </div>
+      </div>
+    </div>
+    <div id="pad">
+      <div class="target" style="left:12%;top:20%"></div>
+      <div class="target" style="left:45%;top:60%"></div>
+      <div class="target" style="left:78%;top:25%"></div>
+      <div id="vcursor"></div>
+    </div>
+    <div class="row" style="color:var(--mut);font-size:13px">Test pad: aim at a circle and click (tap the bud, or press Enter). Hold Space to pause the cursor while you reposition the bud.</div>
+  </section>
+
+  <section class="card" style="margin-top:14px">
+    <h2>Raw message</h2>
+    <div class="row">
+      <input type="text" id="rawId" placeholder="Msg id (dec or 0x..)" style="width:150px">
+      <input type="text" id="rawPayload" placeholder="Payload hex, e.g. 01 02" style="flex:1">
+      <button id="rawSend">Send</button>
+    </div>
+    <h2 style="margin-top:14px">Log</h2>
+    <div id="log"></div>
+  </section>
+</main>
+<script type="module" src="app.js"></script>
+<script type="module" src="mouse.js"></script>
+</body>
+</html>
