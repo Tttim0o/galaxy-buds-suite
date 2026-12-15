@@ -126,6 +126,24 @@ export const PLACEMENT = { 0: 'Disconnected', 1: 'Wearing', 2: 'Not wearing', 3:
 export const NOISE_MODE = { 0: 'Off', 1: 'ANC', 2: 'Ambient', 3: 'Adaptive' };
 export const EQ_PRESETS = ['Normal', 'Bass boost', 'Soft', 'Dynamic', 'Clear', 'Treble boost'];
 
+// Device color ids from the extended status, named like the renders in img/buds (DeviceIds in GalaxyBudsClient).
+// Unreleased colors (BudsPlusOlympic, Buds2Yellow) and the unknown ids have no render and are left out.
+export const DEVICE_COLORS = {
+  258: 'BudsPlusBlue', 259: 'BudsPlusPink', 260: 'BudsPlusBlack', 261: 'BudsPlusWhite', 262: 'BudsPlusThomBrown',
+  263: 'BudsPlusRed', 264: 'BudsPlusDeepBlue', 266: 'BudsPlusPurple',
+  278: 'BudsLiveBlack', 279: 'BudsLiveWhite', 280: 'BudsLiveBronze', 281: 'BudsLiveRed', 282: 'BudsLiveBlue',
+  283: 'BudsLiveThomBrown', 284: 'BudsLiveGrey',
+  298: 'BudsProBlack', 299: 'BudsProSilver', 300: 'BudsProViolet', 301: 'BudsProWhite',
+  313: 'Buds2White', 314: 'Buds2Black', 316: 'Buds2Green', 317: 'Buds2Violet', 318: 'Buds2ThomBrown',
+  319: 'Buds2MaisonKitsune', 320: 'Buds2AbsoluteBlack', 321: 'Buds2Grey',
+  322: 'BudsCoreOnyx', 323: 'BudsCoreWhite',
+  325: 'Buds2ProGrey' /* id without a name; the official app shows it as grey */, 326: 'Buds2ProGrey', 327: 'Buds2ProWhite', 328: 'Buds2ProViolet',
+  330: 'BudsFeGraphite', 331: 'BudsFeWhite',
+  333: 'Buds3Silver', 334: 'Buds3White', 340: 'Buds3ProSilver', 341: 'Buds3ProWhite',
+  347: 'Buds3FeSilver', 348: 'Buds3FeWhite',
+  355: 'Buds4Black', 356: 'Buds4White', 359: 'Buds4ProBlack', 360: 'Buds4ProWhite', 361: 'Buds4ProApricot',
+};
+
 // Decode the subset of fields we show. Mirrors StatusUpdateDecoder / ExtendedStatusUpdateDecoder.
 export function parseStatus(modelKey, id, p) {
   const s = {};
@@ -156,6 +174,14 @@ export function parseStatus(modelKey, id, p) {
         else if (MODELS[modelKey].lock) s.touchLock = !(p[10] & 0x80); // bit7 = touch enabled
         if (modelKey === 'BudsLive') s.noiseMode = p[12] === 1 ? 1 : 0;
         else s.noiseMode = p[12];
+      }
+      // Color of each bud: int16 LE at 15/17 (Buds+) or 14/16 (Buds Live and newer). Like GalaxyBudsClient, use the
+      // right bud's when both are connected (falling back to the left), else the bud the phone is connected through.
+      const at = modelKey === 'BudsPlus' ? 15 : 14;
+      if (p.length >= at + 4) {
+        const colorL = p[at] | (p[at + 1] << 8), colorR = p[at + 2] | (p[at + 3] << 8);
+        const id = s.coupled ? (colorR || colorL) : p[5] === 0 ? colorR : colorL; // p[5]: main connection, 1 = left, 0 = right
+        if (DEVICE_COLORS[id]) s.deviceColor = DEVICE_COLORS[id];
       }
     }
   } else if (id === MsgId.NOISE_CONTROLS_UPDATE) {

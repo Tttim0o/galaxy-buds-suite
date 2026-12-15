@@ -375,6 +375,14 @@ event    <span id="sensorEvt">–</span></div>
   colorSel.onchange = () => { localStorage.setItem('budsColor:' + modelSel.value, colorSel.value); setImages(); };
   modelSel.addEventListener('change', setImages);
   document.addEventListener('DOMContentLoaded', setImages); // app.js (a module) fills #model before this fires
+  // The buds report their color in the extended status (protocol.js decodes it as e.g. 'Buds3ProSilver').
+  document.addEventListener('budscolor', (e) => {
+    const [prefix, colors] = COLORS[modelSel.value] ?? [];
+    const color = prefix && e.detail.startsWith(prefix) ? e.detail.slice(prefix.length) : null;
+    if (!colors?.includes(color) || colorSel.value === color) return;
+    localStorage.setItem('budsColor:' + modelSel.value, color);
+    setImages();
+  });
 </script>
 <script type="module" src="app.js"></script>
 <script type="module" src="mouse.js"></script>

@@ -28,7 +28,8 @@ saved in the browser.
 
 Earbud images are the realistic renders shipped with
 [GalaxyBudsClient](https://github.com/timschneeb/GalaxyBudsClient) (`Resources/Device/Realistic`, GPL-3.0), in `img/buds/`
-as `<Model><Color>-0.png` (left) and `-1.png` (right). Pick the color under the images; it is remembered per model.
+as `<Model><Color>-0.png` (left) and `-1.png` (right). The color is read from the buds' extended status once connected
+(the same field GalaxyBudsClient uses); before that, or to override it, pick it under the images. It is remembered per model.
 
 ## Air mouse
 Turns an earbud into a pointer using its head-tracking stream (an orientation quaternion; the page shows the measured rate;

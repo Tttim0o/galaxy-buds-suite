@@ -165,6 +165,7 @@ function handle(msg) {
   if ('ambientVolume' in s) { $('ambient').value = s.ambientVolume; $('ambVal').textContent = s.ambientVolume; }
   if ('eq' in s && s.eq <= 5) markSel($('eq'), s.eq);
   if ('touchLock' in s) $('lock').checked = s.touchLock;
+  if ('deviceColor' in s) document.dispatchEvent(new CustomEvent('budscolor', { detail: s.deviceColor })); // index.html swaps the images
   if (id === MsgId.EXTENDED_STATUS_UPDATED) log(`Status: rev ${s.revision}, mode ${NOISE_MODE[s.noiseMode] ?? '-'}, EQ ${EQ_PRESETS[s.eq] ?? s.eq}`);
 }
 
