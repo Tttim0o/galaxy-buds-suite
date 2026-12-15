@@ -82,7 +82,7 @@ function setConnected(on) {
   $('dot').classList.toggle('on', on);
   $('connect').disabled = on; $('model').disabled = on;
   $('disconnect').disabled = !on; $('refresh').disabled = !on;
-  $('connText').textContent = on ? `Connected · ${MODELS[model].name}` : 'Not connected';
+  $('connText').textContent = on ? 'Connected' : 'Not connected';
   document.querySelectorAll('.needs-conn button, .needs-conn input, .needs-conn select, #rawSend').forEach((e) => (e.disabled = !on));
   bus.dispatchEvent(new CustomEvent('conn', { detail: on }));
 }
