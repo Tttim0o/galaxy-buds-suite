@@ -38,6 +38,32 @@ from the Buds2 onward, so older models show placement instead. At or below the w
 set under About) a level that is not charging turns red and a line under the images names it. The optional desktop
 notification fires once per drop below the level and re-arms when the level rises above it again.
 
+## Settings per model
+Which options appear depends on the model picked, following GalaxyBudsClient's device specifications:
+
+| Option | Message | Models |
+|---|---|---|
+| Custom equalizer (9 bands, -10 to +10 dB) | `CUSTOM_EQUALIZE_SEND` + `EQUALIZER` 7 | Buds3, Buds3 Pro, Buds3 FE, Buds4, Buds4 Pro |
+| Noise cancelling level: high | `NOISE_REDUCTION_LEVEL` | Buds Pro, Buds FE, Buds Core, Buds3 FE |
+| Noise controls with one earbud | `SET_ANC_WITH_ONE_EARBUD` | Buds Pro and Buds2 onward |
+| Customize ambient sound (left, right, tone) | `CUSTOMIZE_AMBIENT_SOUND` | Buds Pro and Buds2 onward |
+| Game mode | `ADJUST_SOUND_SYNC` | Buds+, Buds Live, Buds2, Buds2 Pro, Buds3 series, Buds4 series |
+| Double-tap earbud edge (volume) | `OUTSIDE_DOUBLE_TAP` | Buds+, Buds Pro, Buds2 to Buds3 FE, Buds4 |
+| Per-gesture touch lock | `LOCK_TOUCHPAD` | Buds2 to Buds3 FE |
+| Earbud fit test | `CHECK_THE_FIT_OF_EARBUDS` | Buds2 onward |
+
+The custom equalizer curve is saved in the browser per model and sent again after reconnecting, because the
+earbuds forget it when powered off. Game mode only has an effect with Samsung's Seamless codec, so on a Samsung
+phone rather than a PC. Some older firmware revisions do not report these settings; the controls still send them.
+
+**Battery history** (About tab) records the levels while the page is connected, in this browser only, for up to
+7 days per model: a sample when a level changes and at least every 10 minutes. Hover the chart for values or open
+the table view.
+
+**Reconnect automatically** (About tab) uses the earbuds you already allowed in the browser's port picker:
+when the page opens, or when they come back in range, it connects without asking again. Disconnect stops it
+until you connect manually.
+
 ## Air mouse
 Turns an earbud into a pointer using its head-tracking stream (an orientation quaternion; the page shows the measured rate;
 supported on Buds Pro, Buds2 Pro, Buds3, Buds3 Pro, Buds4/4 Pro, and on Buds2/Live with newer firmware).

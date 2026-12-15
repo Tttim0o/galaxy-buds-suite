@@ -38,6 +38,13 @@ export const MsgId = {
   SET_TOUCHPAD_OTHER_OPTION: 147,
   SPATIAL_AUDIO_DATA: 194,
   SPATIAL_AUDIO_CONTROL: 195,
+  SET_ANC_WITH_ONE_EARBUD: 111,
+  CUSTOMIZE_AMBIENT_SOUND: 130,
+  ADJUST_SOUND_SYNC: 133,
+  CUSTOM_EQUALIZE_SEND: 137,
+  OUTSIDE_DOUBLE_TAP: 149,
+  CHECK_THE_FIT_OF_EARBUDS: 157,
+  CHECK_THE_FIT_OF_EARBUDS_RESULT: 158,
 };
 export const MsgName = Object.fromEntries(Object.entries(MsgId).map(([k, v]) => [v, k]));
 
@@ -48,7 +55,7 @@ export const MODELS = {
   Buds:     { name: 'Galaxy Buds (2019)', uuid: UUID.SppLegacy,  legacy: true, noise: 'ambient', ambientMax: 4, adaptive: false, touch: { 'Voice assistant': 1, 'Ambient sound': 2, 'Volume': 3, 'Spotify': 4 }, lock: 'simple' },
   BudsPlus: { name: 'Galaxy Buds+',       uuid: UUID.SppStandard, noise: 'ambient', ambientMax: 2, adaptive: false, touch: { 'Voice assistant': 0, 'Quick ambient': 1, 'Volume': 2, 'Ambient sound': 3, 'Spotify': 4 }, lock: 'simple' },
   BudsLive: { name: 'Galaxy Buds Live',   uuid: UUID.SppStandard, noise: 'anc',     ambientMax: 0, adaptive: false, touch: { 'Voice assistant': 1, 'ANC': 2, 'Volume': 3, 'Spotify': 4 }, lock: 'simple' },
-  BudsPro:  { name: 'Galaxy Buds Pro',    uuid: UUID.SppStandard, noise: 'modes',   ambientMax: 3, adaptive: false, touch: STD_TOUCH, lock: 'simple', ancLevel: true },
+  BudsPro:  { name: 'Galaxy Buds Pro',    uuid: UUID.SppStandard, noise: 'modes',   ambientMax: 3, adaptive: false, touch: STD_TOUCH, lock: 'simple' },
   Buds2:    { name: 'Galaxy Buds2',       uuid: UUID.SppNew, noise: 'modes', ambientMax: 2, adaptive: false, touch: STD_TOUCH, lock: 'advanced' },
   Buds2Pro: { name: 'Galaxy Buds2 Pro',   uuid: UUID.SppNew, noise: 'modes', ambientMax: 2, adaptive: false, touch: STD_TOUCH, lock: 'advancedCalls' },
   BudsFe:   { name: 'Galaxy Buds FE',     uuid: UUID.SppNew, noise: 'modes', ambientMax: 2, adaptive: false, touch: STD_TOUCH, lock: 'advancedCalls' },
@@ -59,6 +66,23 @@ export const MODELS = {
   Buds4:    { name: 'Galaxy Buds4',       uuid: UUID.SppNew, noise: 'modes', ambientMax: 4, adaptive: true,  touch: STD_TOUCH, lock: null },
   Buds4Pro: { name: 'Galaxy Buds4 Pro',   uuid: UUID.SppNew, noise: 'modes', ambientMax: 4, adaptive: true,  touch: STD_TOUCH, lock: null },
 };
+
+// Optional features per model, from GalaxyBudsClient's Model/Specifications/*DeviceSpec.cs (feature rules that need a
+// minimum firmware revision are not enforced; the earbuds ignore what they do not support).
+const has = (...ms) => new Set(ms);
+const POST_BUDS2 = ['Buds2', 'Buds2Pro', 'BudsFe', 'BudsCore', 'Buds3', 'Buds3Pro', 'Buds3Fe', 'Buds4', 'Buds4Pro'];
+export const FEATURE = {
+  doubleTapVolume: has('BudsPlus', 'BudsPro', 'Buds2', 'Buds2Pro', 'BudsFe', 'BudsCore', 'Buds3', 'Buds3Pro', 'Buds3Fe', 'Buds4'),
+  gameMode: has('BudsPlus', 'BudsLive', 'Buds2', 'Buds2Pro', 'Buds3', 'Buds3Pro', 'Buds3Fe', 'Buds4', 'Buds4Pro'), // AdjustSoundSync
+  ancLevel: has('BudsPro', 'BudsFe', 'BudsCore', 'Buds3Fe'), // AncNoiseReductionLevels
+  ncOneEarbud: has('BudsPro', ...POST_BUDS2),
+  ambientCustom: has('BudsPro', ...POST_BUDS2),
+  fitTest: has(...POST_BUDS2), // GearFitTest
+  customEq: has('Buds3', 'Buds3Pro', 'Buds3Fe', 'Buds4', 'Buds4Pro'),
+};
+export const AMBIENT_CUSTOM_MAX = (m) => (m === 'BudsPro' ? 4 : 2); // per-side level; tone is always 0..4
+export const EQ_BANDS = ['63', '125', '250', '500', '1k', '2k', '4k', '8k', '16k'];
+export const EQ_CUSTOM = 7; // EQUALIZER value that selects the custom band table
 
 const SOM = 0xfd, EOM = 0xdd, LEGACY_SOM = 0xfe, LEGACY_EOM = 0xee;
 
@@ -174,6 +198,25 @@ export function parseAllData(modelKey, p) {
   return { hwVersion: hw, fwVersion: sw, ...(touch != null && { touchVersion: `0x${hexByte(touch)}` }) };
 }
 
+// Fields after the colour block of the extended status (Buds Pro and newer, not Buds Live). Offsets as in
+// ExtendedStatusUpdateDecoder.cs; the Buds Pro and Buds2 gained them in later protocol revisions.
+function parseExtendedTail(m, p) {
+  const t = {}, rev = p[0];
+  if (m === 'Buds' || m === 'BudsPlus' || m === 'BudsLive') return t;
+  if (p.length > 24) t.ancHigh = p[24] === 1;
+  const amb = (o) => { t.ambientCustom = { on: p[o] === 1, l: p[o + 1] >> 4, r: p[o + 1] & 15, tone: p[o + 2] }; };
+  if (m === 'BudsPro') {
+    if (rev >= 7 && p.length > 31) t.doubleTapVolume = p[31] === 1;
+    if (rev >= 8 && p.length > 35) { t.ncOneEarbud = p[32] === 1; amb(33); }
+  } else if (m === 'Buds2') {
+    if (rev >= 3 && p.length > 28) t.ncOneEarbud = p[28] === 1;
+    if (rev >= 5 && p.length > 32) { amb(29); t.doubleTapVolume = p[32] === 1; }
+  } else if (p.length > 32) {
+    t.ncOneEarbud = p[28] === 1; amb(29); t.doubleTapVolume = p[32] === 1;
+  }
+  return t;
+}
+
 // Decode the subset of fields we show. Mirrors StatusUpdateDecoder / ExtendedStatusUpdateDecoder.
 export function parseStatus(modelKey, id, p) {
   const s = {};
@@ -198,12 +241,21 @@ export function parseStatus(modelKey, id, p) {
       s.placementL = PLACEMENT[p[6] >> 4]; s.placementR = PLACEMENT[p[6] & 15]; s.batteryCase = p[7];
       if (modelKey === 'BudsPlus') {
         s.ambient = !!p[8]; s.ambientVolume = p[9]; s.eq = p[11]; s.touchLock = !!p[12];
+        s.gameMode = p[10] === 1; s.doubleTapVolume = p[14] === 1;
       } else {
         s.eq = p[9];
         if (MODELS[modelKey].lock === 'simple') s.touchLock = p[10] === 1;
         else if (MODELS[modelKey].lock) s.touchLock = !(p[10] & 0x80); // bit7 = touch enabled
         if (modelKey === 'BudsLive') s.noiseMode = p[12] === 1 ? 1 : 0;
         else s.noiseMode = p[12];
+        s.gameMode = p[8] === 1;
+        const lk = MODELS[modelKey].lock;
+        if (lk === 'advanced' || lk === 'advancedCalls') {
+          const b = p[10];
+          s.gestures = { tap: !!(b & 8), dbl: !!(b & 4), triple: !!(b & 2), hold: !!(b & 1) };
+          if (lk === 'advancedCalls') Object.assign(s.gestures, { dblCall: !!(b & 16), holdCall: !!(b & 32) });
+        }
+        Object.assign(s, parseExtendedTail(modelKey, p));
       }
       // Color of each bud: int16 LE at 15/17 (Buds+) or 14/16 (Buds Live and newer). Like GalaxyBudsClient, use the
       // right bud's when both are connected (falling back to the left), else the bud the phone is connected through.
@@ -219,6 +271,8 @@ export function parseStatus(modelKey, id, p) {
   } else if (id === MsgId.DEBUG_SERIAL_NUMBER && p.length >= 22) {
     const ascii = (a) => String.fromCharCode(...a.filter((b) => b >= 32 && b < 127)).trim();
     s.serialL = ascii(p.slice(0, 11)); s.serialR = ascii(p.slice(11, 22));
+  } else if (id === MsgId.CHECK_THE_FIT_OF_EARBUDS_RESULT && p.length >= 2) {
+    s.fitL = p[0]; s.fitR = p[1]; // 0 bad, 1 good, 2 test failed
   } else if (id === MsgId.NOISE_CONTROLS_UPDATE) {
     s.noiseMode = p[0];
   } else if (id === MsgId.AMBIENT_MODE_UPDATED) {
@@ -244,12 +298,14 @@ export const Cmd = {
   ancLevelHigh: (on) => [MsgId.NOISE_REDUCTION_LEVEL, [on ? 1 : 0]],
   equalizer: (m, preset /* 0 = Normal, 1..5 */) =>
     m === 'Buds' ? [MsgId.EQUALIZER, [preset ? 1 : 0, preset ? preset - 1 + 5 : 5]] : [MsgId.EQUALIZER, [preset]],
-  touchLock: (m, locked) => {
+  // g: which gestures stay on when touch is enabled (advanced lock models); all on by default
+  touchLock: (m, locked, g = {}) => {
     const k = MODELS[m].lock;
     if (k === 'simple') return [MsgId.LOCK_TOUCHPAD, [locked ? 1 : 0]];
-    // [touch enabled, tap, double tap, triple tap, hold, (double tap in call, hold in call)] — gestures left on
-    const p = [locked ? 0 : 1, 1, 1, 1, 1];
-    if (k === 'advancedCalls') p.push(1, 1);
+    const on = (x) => (g[x] === false ? 0 : 1);
+    // [touch enabled, tap, double tap, triple tap, hold, (double tap in call, hold in call)]
+    const p = [locked ? 0 : 1, on('tap'), on('dbl'), on('triple'), on('hold')];
+    if (k === 'advancedCalls') p.push(on('dblCall'), on('holdCall'));
     return [MsgId.LOCK_TOUCHPAD, p];
   },
   touchHold: (l, r) => [MsgId.SET_TOUCHPAD_OPTION, [l, r]],
@@ -258,6 +314,13 @@ export const Cmd = {
   mute: (l, r) => [MsgId.MUTE_EARBUD, [l ? 1 : 0, r ? 1 : 0]],
   detectConversations: (on) => [MsgId.SET_DETECT_CONVERSATIONS, [on ? 1 : 0]],
   autoPause: (on) => [MsgId.PAUSE_MEDIA_WHEN_ONE_BUD_REMOVED, [on ? 1 : 0]],
+  doubleTapVolume: (on) => [MsgId.OUTSIDE_DOUBLE_TAP, [on ? 1 : 0]],
+  gameMode: (on) => [MsgId.ADJUST_SOUND_SYNC, [on ? 1 : 0]],
+  ncOneEarbud: (on) => [MsgId.SET_ANC_WITH_ONE_EARBUD, [on ? 1 : 0]],
+  ambientCustom: ({ on, l, r, tone }) => [MsgId.CUSTOMIZE_AMBIENT_SOUND, [on ? 1 : 0, l, r, tone]],
+  fitTest: (on) => [MsgId.CHECK_THE_FIT_OF_EARBUDS, [on ? 1 : 0]],
+  // [band count, gains -10..+10 as signed bytes]; only heard while EQUALIZER is set to EQ_CUSTOM
+  customEqBands: (bands) => [MsgId.CUSTOM_EQUALIZE_SEND, [bands.length, ...bands.map((g) => g & 0xff)]],
   seamless: (on) => [MsgId.SET_SEAMLESS_CONNECTION, [on ? 0 : 1]], // inverted on the wire
 };
 

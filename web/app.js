@@ -1,15 +1,18 @@
-import { UUID, MODELS, MsgId, MsgName, Decoder, encode, parseStatus, Cmd, NOISE_MODE, EQ_PRESETS, hex } from './protocol.js';
+import { UUID, MODELS, MsgId, MsgName, Decoder, encode, parseStatus, Cmd, NOISE_MODE, EQ_PRESETS, hex,
+  FEATURE, AMBIENT_CUSTOM_MAX, EQ_BANDS, EQ_CUSTOM } from './protocol.js';
+import { recordBattery, setHistoryModel } from './history.js';
 
 const $ = (id) => document.getElementById(id);
 // Shared with mouse.js
 export const bus = new EventTarget();
 export const state = { get model() { return model; }, get connected() { return !!writer; } };
-let port = null, writer = null, reader = null, decoder = null;
+let port = null, writer = null, reader = null, decoder = null, eqResent = false;
 let model = localStorage.getItem('budsModel') || 'Buds2Pro';
 
 // ---------- UI setup ----------
 for (const [k, m] of Object.entries(MODELS)) $('model').add(new Option(m.name, k, false, k === model));
 $('model').onchange = () => { model = $('model').value; localStorage.setItem('budsModel', model); buildModelUi(); setConnected(false); };
+const sup = (f) => FEATURE[f].has(model);
 
 if (!('serial' in navigator)) $('unsupported').classList.remove('hidden');
 
@@ -38,25 +41,92 @@ function buildModelUi() {
   else if (m.noise === 'ambient') modes = [[0, 'Off'], [2, 'Ambient']];
   else modes = [[0, 'Off'], [1, 'ANC']];
   segButtons($('noise'), modes, (v) => send(Cmd.noiseMode(model, v)));
-  segButtons($('eq'), EQ_PRESETS.map((n, i) => [i, n]), (v) => send(Cmd.equalizer(model, v)));
+  const eqItems = EQ_PRESETS.map((n, i) => [i, n]);
+  if (sup('customEq')) eqItems.push([EQ_CUSTOM, 'Custom']);
+  segButtons($('eq'), eqItems, (v) => { showCustomEq(v === EQ_CUSTOM); v === EQ_CUSTOM ? sendCustomEq() : send(Cmd.equalizer(model, v)); });
+  showCustomEq(false);
+  buildCustomEq();
 
   $('ambientBox').classList.toggle('hidden', !m.ambientMax);
   $('ambient').max = m.ambientMax;
-  $('ancLevelRow').classList.toggle('hidden', !m.ancLevel);
+  $('ancLevelRow').classList.toggle('hidden', !sup('ancLevel'));
+  $('ncOneRow').classList.toggle('hidden', !sup('ncOneEarbud'));
+  $('ambCustomBox').classList.toggle('hidden', !sup('ambientCustom'));
+  for (const id of ['ambCustL', 'ambCustR']) $(id).max = AMBIENT_CUSTOM_MAX(model);
+  $('gameRow').classList.toggle('hidden', !sup('gameMode'));
+  $('dtvRow').classList.toggle('hidden', !sup('doubleTapVolume'));
+  $('fitBox').classList.toggle('hidden', !sup('fitTest'));
   $('lockRow').classList.toggle('hidden', !m.lock);
+  const adv = m.lock === 'advanced' || m.lock === 'advancedCalls';
+  $('gestureRows').classList.toggle('hidden', !adv);
+  $('gestureRows').querySelectorAll('[data-calls]').forEach((r) => r.classList.toggle('hidden', m.lock !== 'advancedCalls'));
+  $('lock').closest('.row').querySelector('.txt span + span').textContent = adv ? 'Turn off all touch gestures, or pick which ones work below' : 'Ignore taps on both earbuds';
+  setHistoryModel(model);
   for (const id of ['holdL', 'holdR']) {
     const s = $(id); s.innerHTML = '';
     s.add(new Option('— unchanged —', ''));
     for (const [name, byte] of Object.entries(m.touch)) s.add(new Option(name, byte));
   }
 }
+
+// ---------- custom equalizer ----------
+const eqKey = () => 'budsCustomEq:' + model;
+const eqBands = () => { try { const b = JSON.parse(localStorage.getItem(eqKey())); if (Array.isArray(b) && b.length === EQ_BANDS.length) return b; } catch {} return EQ_BANDS.map(() => 0); };
+function buildCustomEq() {
+  const box = $('customEq'); box.innerHTML = '';
+  eqBands().forEach((g, i) => {
+    const l = document.createElement('label');
+    l.innerHTML = `<b>${g > 0 ? '+' + g : g}</b><input type="range" min="-10" max="10" step="1" value="${g}" aria-label="${EQ_BANDS[i]} Hz">${EQ_BANDS[i]}`;
+    const inp = l.querySelector('input'), out = l.querySelector('b');
+    inp.oninput = () => { out.textContent = inp.value > 0 ? '+' + inp.value : inp.value; };
+    inp.onchange = () => { saveBands(); sendCustomEq(); };
+    box.append(l);
+  });
+}
+const saveBands = () => localStorage.setItem(eqKey(), JSON.stringify([...$('customEq').querySelectorAll('input')].map((i) => Number(i.value))));
+function showCustomEq(on) { $('customEq').classList.toggle('hidden', !on); $('customEqFoot').classList.toggle('hidden', !on); }
+async function sendCustomEq() {
+  await send(Cmd.customEqBands(eqBands()));
+  await send(Cmd.equalizer(model, EQ_CUSTOM));
+}
+$('eqReset').onclick = () => { localStorage.removeItem(eqKey()); buildCustomEq(); sendCustomEq(); };
+
 buildModelUi();
 
 // ---------- control wiring ----------
 $('ambient').oninput = () => ($('ambVal').textContent = $('ambient').value);
 $('ambient').onchange = () => send(Cmd.ambientVolume(Number($('ambient').value)));
 $('ancHigh').onchange = () => send(Cmd.ancLevelHigh($('ancHigh').checked));
-$('lock').onchange = () => send(Cmd.touchLock(model, $('lock').checked));
+const gestures = () => Object.fromEntries([...$('gestureRows').querySelectorAll('[data-g]')].map((c) => [c.dataset.g, c.checked]));
+$('lock').onchange = () => { $('gestureRows').classList.toggle('off', $('lock').checked); send(Cmd.touchLock(model, $('lock').checked, gestures())); };
+$('gestureRows').querySelectorAll('[data-g]').forEach((c) => (c.onchange = () => send(Cmd.touchLock(model, $('lock').checked, gestures()))));
+$('dtv').onchange = () => send(Cmd.doubleTapVolume($('dtv').checked));
+$('gameMode').onchange = () => send(Cmd.gameMode($('gameMode').checked));
+$('ncOne').onchange = () => send(Cmd.ncOneEarbud($('ncOne').checked));
+const ambCustom = () => ({ on: $('ambCustomOn').checked, l: Number($('ambCustL').value), r: Number($('ambCustR').value), tone: Number($('ambTone').value) });
+const TONES = ['Softest', 'Soft', 'Neutral', 'Clear', 'Clearest'];
+function showAmbCustom(a) {
+  $('ambCustLVal').textContent = a.l; $('ambCustRVal').textContent = a.r; $('ambToneVal').textContent = TONES[a.tone] ?? a.tone;
+  $('ambCustomRows').classList.toggle('hidden', !a.on);
+}
+for (const id of ['ambCustomOn', 'ambCustL', 'ambCustR', 'ambTone']) {
+  $(id).oninput = () => showAmbCustom(ambCustom());
+  $(id).onchange = () => { showAmbCustom(ambCustom()); send(Cmd.ambientCustom(ambCustom())); };
+}
+showAmbCustom(ambCustom());
+// Fit test: start, wait for CHECK_THE_FIT_OF_EARBUDS_RESULT, then stop (as GalaxyBudsClient does)
+let fitTimer = null;
+const FIT = ['Bad fit, try another ear tip size', 'Good fit', 'Test failed'];
+function fitDone(msg) { clearTimeout(fitTimer); fitTimer = null; $('fitStart').textContent = 'Start test'; $('fitState').textContent = msg; }
+$('fitStart').onclick = async () => {
+  if (fitTimer) { await send(Cmd.fitTest(false)); return fitDone('Test stopped.'); }
+  if (place.L !== 'Wearing' || place.R !== 'Wearing') { $('fitState').textContent = 'Put both earbuds in first.'; return; }
+  $('fitResult').classList.add('hidden');
+  $('fitStart').textContent = 'Stop';
+  $('fitState').textContent = 'Testing… keep still and stay quiet.';
+  await send(Cmd.fitTest(true));
+  fitTimer = setTimeout(() => { send(Cmd.fitTest(false)); fitDone('No result from the earbuds. Try again.'); }, 20000);
+};
 const sendHold = () => {
   const l = $('holdL').value, r = $('holdR').value;
   if (l === '' || r === '') return log('Pick both left and right touch & hold actions to apply.');
@@ -97,26 +167,54 @@ export async function send([id, payload], quiet = false) {
 }
 
 $('connect').onclick = async () => {
+  let p;
   try {
-    port = await navigator.serial.requestPort({
+    p = await navigator.serial.requestPort({
       allowedBluetoothServiceClassIds: [UUID.SppNew, UUID.SppStandard, UUID.SppLegacy],
       filters: [{ bluetoothServiceClassId: MODELS[model].uuid }],
     });
-    await port.open({ baudRate: 115200 });
   } catch (e) {
     return log(`Connect failed: ${e.message}`);
   }
+  manualDisconnect = false;
+  await openPort(p);
+};
+
+async function openPort(p, auto = false) {
+  try {
+    await p.open({ baudRate: 115200 });
+  } catch (e) {
+    return log(`${auto ? 'Auto-reconnect' : 'Connect'} failed: ${e.message}`);
+  }
+  port = p;
   decoder = new Decoder(model);
   writer = port.writable.getWriter();
   setConnected(true);
-  log(`Connected (${MODELS[model].name})`);
+  log(`${auto ? 'Reconnected' : 'Connected'} (${MODELS[model].name})`);
+  eqResent = false;
   readLoop();
   await send(Cmd.managerInfo());
   await send(Cmd.requestAll());
   await send(Cmd.requestSerial());
-};
+}
 
-$('disconnect').onclick = disconnect;
+// Auto-reconnect: ports the user already allowed are returned by getPorts() without a picker
+let manualDisconnect = false, reconnecting = false;
+$('autoRe').checked = localStorage.getItem('budsAutoReconnect') === '1';
+$('autoRe').onchange = () => { localStorage.setItem('budsAutoReconnect', $('autoRe').checked ? '1' : '0'); if ($('autoRe').checked) tryReconnect(); };
+async function tryReconnect() {
+  if (!$('autoRe').checked || manualDisconnect || writer || reconnecting || !navigator.serial?.getPorts) return;
+  reconnecting = true;
+  try {
+    const want = MODELS[model].uuid.toLowerCase();
+    const p = (await navigator.serial.getPorts()).find((x) => (x.getInfo().bluetoothServiceClassId ?? '').toString().toLowerCase() === want);
+    if (p) await openPort(p, true);
+  } finally { reconnecting = false; }
+}
+navigator.serial?.addEventListener('connect', () => tryReconnect());
+tryReconnect();
+
+$('disconnect').onclick = () => { manualDisconnect = true; disconnect(); };
 async function disconnect() {
   try { await reader?.cancel(); } catch {}
   try { writer?.releaseLock(); } catch {}
@@ -171,6 +269,7 @@ function renderBattery() {
       warned[k] = true;
     } else if (!(v > 0 && v <= th)) warned[k] = false; // re-arm once it climbs back above the threshold
   }
+  if (writer) recordBattery(bat);
   $('lowBat').hidden = !low.length;
   $('lowBat').textContent = low.length ? `Low battery: ${low.join(', ')}` : '';
 }
@@ -179,7 +278,7 @@ function resetDeviceInfo() {
   renderBattery();
   for (const id of ['fwVer', 'hwVer', 'touchVer', 'protoRev', 'serialL', 'serialR']) $(id).textContent = '–';
 }
-bus.addEventListener('conn', (e) => { if (!e.detail) resetDeviceInfo(); });
+bus.addEventListener('conn', (e) => { if (!e.detail) { resetDeviceInfo(); if (fitTimer) fitDone('The earbuds disconnected during the test.'); } });
 
 // ---------- incoming ----------
 const pct = (v) => (v == null || v === 0 ? '–' : `${v}%`);
@@ -202,8 +301,30 @@ function handle(msg) {
   if ('noiseMode' in s) markSel($('noise'), s.noiseMode);
   if ('ambient' in s) markSel($('noise'), s.ambient ? 2 : 0);
   if ('ambientVolume' in s) { $('ambient').value = s.ambientVolume; $('ambVal').textContent = s.ambientVolume; }
-  if ('eq' in s && s.eq <= 5) markSel($('eq'), s.eq);
-  if ('touchLock' in s) $('lock').checked = s.touchLock;
+  if ('eq' in s && (s.eq <= 5 || (s.eq === EQ_CUSTOM && sup('customEq')))) {
+    markSel($('eq'), s.eq);
+    showCustomEq(s.eq === EQ_CUSTOM);
+    // the earbuds lose the custom band table when powered off: send it again once per connection
+    if (s.eq === EQ_CUSTOM && !eqResent) { eqResent = true; send(Cmd.customEqBands(eqBands())); }
+  }
+  if ('touchLock' in s) { $('lock').checked = s.touchLock; $('gestureRows').classList.toggle('off', s.touchLock); }
+  if ('gestures' in s) $('gestureRows').querySelectorAll('[data-g]').forEach((c) => { if (c.dataset.g in s.gestures) c.checked = s.gestures[c.dataset.g]; });
+  if ('ancHigh' in s) $('ancHigh').checked = s.ancHigh;
+  if ('ncOneEarbud' in s) $('ncOne').checked = s.ncOneEarbud;
+  if ('gameMode' in s) $('gameMode').checked = s.gameMode;
+  if ('doubleTapVolume' in s) $('dtv').checked = s.doubleTapVolume;
+  if ('ambientCustom' in s) {
+    const a = s.ambientCustom;
+    $('ambCustomOn').checked = a.on; $('ambCustL').value = a.l; $('ambCustR').value = a.r; $('ambTone').value = a.tone;
+    showAmbCustom(a);
+  }
+  if ('fitL' in s && fitTimer) {
+    send(Cmd.fitTest(false));
+    $('fitL').textContent = FIT[s.fitL] ?? '?'; $('fitR').textContent = FIT[s.fitR] ?? '?';
+    $('fitL').className = s.fitL === 1 ? 'good' : 'bad'; $('fitR').className = s.fitR === 1 ? 'good' : 'bad';
+    $('fitResult').classList.remove('hidden');
+    fitDone(s.fitL === 1 && s.fitR === 1 ? 'Both earbuds fit well.' : 'Adjust the earbuds or try another ear tip size, then test again.');
+  }
   if ('deviceColor' in s) document.dispatchEvent(new CustomEvent('budscolor', { detail: s.deviceColor })); // index.html swaps the images
   if (id === MsgId.EXTENDED_STATUS_UPDATED) log(`Status: rev ${s.revision}, mode ${NOISE_MODE[s.noiseMode] ?? '-'}, EQ ${EQ_PRESETS[s.eq] ?? s.eq}`);
 }

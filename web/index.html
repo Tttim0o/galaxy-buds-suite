@@ -14,6 +14,7 @@
     --fg:#16181d; --fg2:#3a3f4a; --mut:#565b66; --acc:#2f6ee5; --acc-soft:#eef4ff; --on-acc:#fff;
     --ok:#1a7f4e; --bad:#b42318; --warn:#9a6700;
     --shadow:0 1px 3px rgba(20,24,33,.12); --seg-sel:#ffffff;
+    --s1:#257de0; --s2:#f47230; --s3:#00b894;
     color-scheme: light;
   }
   :root[data-theme="dark"] {
@@ -21,6 +22,7 @@
     --fg:#e8eaee; --fg2:#c7cbd3; --mut:#9aa0ab; --acc:#6b9dff; --acc-soft:#1d2a44; --on-acc:#0b1020;
     --ok:#4cc98a; --bad:#ff7b72; --warn:#e3b341;
     --shadow:0 1px 3px rgba(0,0,0,.5); --seg-sel:#363b44;
+    --s1:#338ced; --s2:#e76624; --s3:#00a888;
     color-scheme: dark;
   }
   @media (prefers-color-scheme: dark) {
@@ -29,6 +31,7 @@
       --fg:#e8eaee; --fg2:#c7cbd3; --mut:#9aa0ab; --acc:#6b9dff; --acc-soft:#1d2a44; --on-acc:#0b1020;
       --ok:#4cc98a; --bad:#ff7b72; --warn:#e3b341;
       --shadow:0 1px 3px rgba(0,0,0,.5); --seg-sel:#363b44;
+    --s1:#338ced; --s2:#e76624; --s3:#00a888;
       color-scheme: dark;
     }
   }
@@ -122,6 +125,35 @@
 
   /* air mouse */
   .mouse { display:grid; grid-template-columns:220px 1fr; gap:18px; align-items:start; }
+  #histRange button { min-height:30px; padding:0 12px; font-size:13px; }
+  .sub { padding-left:18px; }
+  .sub.off { opacity:.5; }
+  .sub .row { min-height:48px; }
+  .ceq { display:grid; grid-template-columns:repeat(9, minmax(0,1fr)); gap:4px; margin-top:12px; padding:12px 8px 8px; border:1px solid var(--line2); border-radius:12px; }
+  .ceq label { display:flex; flex-direction:column; align-items:center; gap:6px; font-size:12px; color:var(--mut); }
+  .ceq b { font-size:12px; font-weight:600; color:var(--fg); font-variant-numeric:tabular-nums; min-width:2.5em; text-align:center; }
+  .ceq input[type=range] { writing-mode:vertical-lr; direction:rtl; height:140px; width:24px; margin:0; }
+  .ceq-foot { display:flex; justify-content:space-between; align-items:center; margin-top:8px; }
+  .fit { display:flex; gap:24px; margin-top:4px; }
+  .fit span b { font-weight:600; }
+  .fit .good { color:var(--ok); } .fit .bad { color:var(--bad); }
+  .chart { position:relative; }
+  .chart svg { display:block; width:100%; height:auto; overflow:visible; }
+  .chart .grid { stroke:var(--line); stroke-width:1; }
+  .chart .axis { fill:var(--mut); font-size:11px; }
+  .chart .ln { fill:none; stroke-width:2; stroke-linejoin:round; stroke-linecap:round; }
+  .chart .lbl { fill:var(--fg2); font-size:11px; }
+  .chart .xh { stroke:var(--mut); stroke-width:1; }
+  .chart .dotm { stroke:var(--card); stroke-width:2; }
+  .tip { position:absolute; pointer-events:none; background:var(--card); border:1px solid var(--line2); border-radius:8px; padding:6px 8px; font-size:12px; box-shadow:var(--shadow); white-space:nowrap; }
+  .tip i { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:6px; }
+  .legend { display:flex; gap:14px; font-size:12px; color:var(--fg2); }
+  .legend i { display:inline-block; width:12px; height:2px; vertical-align:middle; margin-right:6px; }
+  details.tbl { margin-top:10px; font-size:13px; }
+  details.tbl summary { cursor:pointer; color:var(--mut); }
+  details.tbl table { border-collapse:collapse; margin-top:8px; font-variant-numeric:tabular-nums; }
+  details.tbl td, details.tbl th { padding:3px 14px 3px 0; text-align:left; border-bottom:1px solid var(--line); }
+  details.tbl th { color:var(--mut); font-weight:500; }
   @media (max-width:640px) { .mouse { grid-template-columns:1fr; } .eq { grid-template-columns:repeat(2, minmax(0,1fr)); } .settings { padding:12px 18px 22px; } }
   #viz { width:220px; height:180px; background:var(--inset); border-radius:14px; display:block; }
   .stats { font:12px/1.6 ui-monospace, "SF Mono", Menlo, monospace; color:var(--mut); white-space:pre; margin-top:10px; }
@@ -211,6 +243,8 @@
       <section>
         <div class="sec-head"><h2>Equalizer</h2><span class="muted small">Applies to both earbuds</span></div>
         <div class="eq" id="eq"></div>
+        <div class="ceq hidden" id="customEq"></div>
+        <div class="ceq-foot hidden" id="customEqFoot"><span class="muted small">Gain in dB per band. The earbuds forget the curve when powered off; this page re-sends it when you reconnect.</span><button id="eqReset">Reset</button></div>
       </section>
 
       <section>
@@ -223,6 +257,21 @@
           <span class="txt"><span>Noise cancelling level: high</span><span>Stronger cancelling</span></span>
           <input type="checkbox" id="ancHigh">
         </label>
+        <label class="row" id="ncOneRow">
+          <span class="txt"><span>Noise controls with one earbud</span><span>Allow ANC and ambient sound when only one earbud is in</span></span>
+          <input type="checkbox" id="ncOne">
+        </label>
+        <div id="ambCustomBox">
+          <label class="row">
+            <span class="txt"><span>Customize ambient sound</span><span>Set each side and the tone yourself</span></span>
+            <input type="checkbox" id="ambCustomOn">
+          </label>
+          <div class="sub" id="ambCustomRows">
+            <div class="row"><label class="txt" for="ambCustL"><span>Left <b id="ambCustLVal"></b></span></label><input type="range" id="ambCustL" min="0" max="2" step="1"></div>
+            <div class="row"><label class="txt" for="ambCustR"><span>Right <b id="ambCustRVal"></b></span></label><input type="range" id="ambCustR" min="0" max="2" step="1"></div>
+            <div class="row"><label class="txt" for="ambTone"><span>Tone <b id="ambToneVal"></b></span><span>Softer to clearer</span></label><input type="range" id="ambTone" min="0" max="4" step="1"></div>
+          </div>
+        </div>
         <label class="row">
           <span class="txt"><span>Detect conversations</span><span>Switch to ambient sound when you speak</span></span>
           <input type="checkbox" id="detectConv">
@@ -230,6 +279,10 @@
         <label class="row">
           <span class="txt"><span>Pause when removed</span><span>Media pauses when you take an earbud out</span></span>
           <input type="checkbox" id="autoPause">
+        </label>
+        <label class="row" id="gameRow">
+          <span class="txt"><span>Game mode</span><span>Lower audio latency. Only takes effect with Samsung's Seamless codec, so on a Samsung phone and not on a PC</span></span>
+          <input type="checkbox" id="gameMode">
         </label>
         <label class="row">
           <span class="txt"><span>Seamless connection</span><span>Switch to the device you are using</span></span>
@@ -246,6 +299,18 @@
           <span class="txt"><span>Lock touch controls</span><span>Ignore taps on both earbuds</span></span>
           <input type="checkbox" id="lock">
         </label>
+        <div class="sub" id="gestureRows">
+          <label class="row"><span class="txt"><span>Single tap</span></span><input type="checkbox" data-g="tap"></label>
+          <label class="row"><span class="txt"><span>Double tap</span></span><input type="checkbox" data-g="dbl"></label>
+          <label class="row"><span class="txt"><span>Triple tap</span></span><input type="checkbox" data-g="triple"></label>
+          <label class="row"><span class="txt"><span>Touch and hold</span></span><input type="checkbox" data-g="hold"></label>
+          <label class="row" data-calls><span class="txt"><span>Double tap during calls</span><span>Answer or end a call</span></span><input type="checkbox" data-g="dblCall"></label>
+          <label class="row" data-calls><span class="txt"><span>Touch and hold during calls</span><span>Decline a call</span></span><input type="checkbox" data-g="holdCall"></label>
+        </div>
+        <label class="row" id="dtvRow">
+          <span class="txt"><span>Double-tap earbud edge</span><span>Double-tap the edge of the left or right earbud to turn the volume down or up</span></span>
+          <input type="checkbox" id="dtv">
+        </label>
         <div class="row">
           <label class="txt" for="holdL"><span>Touch and hold, left</span><span>Pick both sides to apply</span></label>
           <select id="holdL"></select>
@@ -254,6 +319,14 @@
           <label class="txt" for="holdR"><span>Touch and hold, right</span></label>
           <select id="holdR"></select>
         </div>
+      </section>
+      <section id="fitBox">
+        <div class="sec-head"><h2>Earbud fit test</h2><span class="muted small">Wear both earbuds</span></div>
+        <div class="row">
+          <span class="txt"><span>Check whether your earbuds are seated correctly</span><span id="fitState">The earbuds play a short sound and measure the seal.</span></span>
+          <button id="fitStart">Start test</button>
+        </div>
+        <div class="fit hidden" id="fitResult"><span>Left: <b id="fitL"></b></span><span>Right: <b id="fitR"></b></span></div>
       </section>
       <section>
         <div class="sec-head"><h2>Find my earbuds</h2><span class="muted small">Start and stop from the device panel</span></div>
@@ -328,6 +401,14 @@ event    <span id="sensorEvt">–</span></div>
         </dl>
       </section>
       <section>
+        <div class="sec-head"><h2>Battery history</h2><div class="seg" id="histRange" style="width:auto"><button data-value="1">24 hours</button><button data-value="7">7 days</button></div></div>
+        <div class="legend" id="histLegend"><span><i style="background:var(--s1)"></i>Left</span><span><i style="background:var(--s2)"></i>Right</span><span><i style="background:var(--s3)"></i>Case</span></div>
+        <div class="chart" id="histChart"></div>
+        <p class="muted small" id="histEmpty">Recorded while this page is connected and stored in this browser only.</p>
+        <details class="tbl"><summary>Show as table</summary><div id="histTable"></div></details>
+        <div class="btns" style="margin-top:10px"><button id="histClear">Clear history</button></div>
+      </section>
+      <section>
         <div class="sec-head"><h2>Battery alerts</h2></div>
         <label class="row">
           <span class="txt"><span>Low battery warning</span><span>Highlight an earbud or the case at or below this level</span></span>
@@ -338,6 +419,13 @@ event    <span id="sensorEvt">–</span></div>
         <label class="row">
           <span class="txt"><span>Desktop notification</span><span>Notify once when the level drops below the threshold</span></span>
           <input type="checkbox" id="lowNotify">
+        </label>
+      </section>
+      <section>
+        <div class="sec-head"><h2>Connection</h2></div>
+        <label class="row">
+          <span class="txt"><span>Reconnect automatically</span><span>When the page opens or the earbuds come back in range, connect to the earbuds you already allowed, without picking them again</span></span>
+          <input type="checkbox" id="autoRe">
         </label>
       </section>
     </div>
