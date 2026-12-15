@@ -21,9 +21,9 @@ touchpad lock, touch-and-hold actions, Find My Earbuds with per-side mute, auto-
 detect conversations, seamless connection, and a raw message console.
 
 ## Layout
-A device pane on the left (earbuds, battery, noise control, Find my earbuds, connect) and tabbed settings on
-the right: **Sound**, **Controls**, **Air mouse** and **Developer** (raw messages and log).
-**Theme** at the bottom of the device pane switches between the system setting, Light and Dark; the choice is
+A device panel on the left (earbuds, battery, noise controls, Find my earbuds, connect) and tabbed settings on
+the right: **Sound**, **Earbud controls**, **Labs** (air mouse) and **Developer** (raw messages and log).
+**Appearance** at the bottom of the device panel switches between System, Light and Dark; the choice is
 saved in the browser.
 
 Earbud images are the realistic renders shipped with

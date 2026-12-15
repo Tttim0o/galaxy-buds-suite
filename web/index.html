@@ -10,126 +10,134 @@
 </script>
 <style>
   :root {
-    --bg:#f3f3f3; --surface:#fbfbfb; --card:#ffffff; --hover:#f5f5f5; --line:#e5e5e5; --line2:#d1d1d1;
-    --fg:#1a1a1a; --mut:#5f5f5f; --acc:#0f6cbd; --acc-fg:#ffffff; --sel:#ebf3fc;
-    --ok:#107c10; --bad:#c42b1c; --warn:#9d5d00;
+    --bg:#e9ecf1; --panel:#f7f8fa; --card:#ffffff; --inset:#eceff3; --line:#e6e9ee; --line2:#d6dae1;
+    --fg:#16181d; --fg2:#3a3f4a; --mut:#565b66; --acc:#2f6ee5; --acc-soft:#eef4ff; --on-acc:#fff;
+    --ok:#1a7f4e; --bad:#b42318; --warn:#9a6700;
+    --shadow:0 1px 3px rgba(20,24,33,.12); --seg-sel:#ffffff;
     color-scheme: light;
   }
   :root[data-theme="dark"] {
-    --bg:#1c1c1c; --surface:#202020; --card:#2b2b2b; --hover:#323232; --line:#3a3a3a; --line2:#4a4a4a;
-    --fg:#f0f0f0; --mut:#a8a8a8; --acc:#4cc2ff; --acc-fg:#003049; --sel:#2f3a44;
-    --ok:#6ccb5f; --bad:#ff99a4; --warn:#fce100;
+    --bg:#0e1013; --panel:#16181c; --card:#1b1e23; --inset:#23262c; --line:#2a2e35; --line2:#343941;
+    --fg:#e8eaee; --fg2:#c7cbd3; --mut:#9aa0ab; --acc:#6b9dff; --acc-soft:#1d2a44; --on-acc:#0b1020;
+    --ok:#4cc98a; --bad:#ff7b72; --warn:#e3b341;
+    --shadow:0 1px 3px rgba(0,0,0,.5); --seg-sel:#363b44;
     color-scheme: dark;
   }
   @media (prefers-color-scheme: dark) {
     :root[data-theme="system"] {
-      --bg:#1c1c1c; --surface:#202020; --card:#2b2b2b; --hover:#323232; --line:#3a3a3a; --line2:#4a4a4a;
-      --fg:#f0f0f0; --mut:#a8a8a8; --acc:#4cc2ff; --acc-fg:#003049; --sel:#2f3a44;
-      --ok:#6ccb5f; --bad:#ff99a4; --warn:#fce100;
+      --bg:#0e1013; --panel:#16181c; --card:#1b1e23; --inset:#23262c; --line:#2a2e35; --line2:#343941;
+      --fg:#e8eaee; --fg2:#c7cbd3; --mut:#9aa0ab; --acc:#6b9dff; --acc-soft:#1d2a44; --on-acc:#0b1020;
+      --ok:#4cc98a; --bad:#ff7b72; --warn:#e3b341;
+      --shadow:0 1px 3px rgba(0,0,0,.5); --seg-sel:#363b44;
       color-scheme: dark;
     }
   }
 
-  * { box-sizing:border-box; }
-  body { margin:0; background:var(--bg); color:var(--fg); font:14px/20px "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, system-ui, sans-serif; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:14px/1.45 Inter, "Segoe UI", system-ui, -apple-system, sans-serif; }
+  .app { max-width:1200px; margin:0 auto; padding:24px; display:flex; flex-wrap:wrap; gap:16px; align-items:flex-start; }
   .hidden { display:none !important; }
-  h1, h2 { margin:0; font-weight:600; }
+  h1, h2, h3 { margin:0; }
   .muted { color:var(--mut); }
+  .small { font-size:12px; }
 
   button, select, input[type=text] {
-    font:inherit; color:var(--fg); background:var(--card); border:1px solid var(--line2); border-radius:4px; padding:4px 11px; min-height:32px;
+    font:inherit; color:var(--fg); background:var(--inset); border:0; border-radius:12px; padding:0 14px; min-height:40px;
   }
-  button { cursor:pointer; }
-  button:hover:not(:disabled), select:hover:not(:disabled) { background:var(--hover); }
-  button:disabled, select:disabled, input:disabled { opacity:.5; cursor:default; }
-  button:focus-visible, select:focus-visible, input:focus-visible { outline:2px solid var(--fg); outline-offset:1px; }
-  button.primary { background:var(--acc); border-color:var(--acc); color:var(--acc-fg); }
-  button.primary:hover:not(:disabled) { background:var(--acc); filter:brightness(1.08); }
+  button { cursor:pointer; font-weight:500; }
+  button:hover:not(:disabled) { filter:brightness(.97); }
+  :root[data-theme="dark"] button:hover:not(:disabled) { filter:brightness(1.15); }
+  button:disabled, select:disabled, input:disabled { opacity:.45; cursor:not-allowed; }
+  button:focus-visible, select:focus-visible, input:focus-visible, a:focus-visible { outline:2px solid var(--acc); outline-offset:2px; }
+  button.primary { background:var(--acc); color:var(--on-acc); font-weight:600; }
+  button.danger { color:var(--bad); }
   input[type=checkbox], input[type=range] { accent-color:var(--acc); }
-  input[type=checkbox] { width:18px; height:18px; margin:0; flex:none; }
+  input[type=checkbox] { width:20px; height:20px; margin:0; flex:none; }
   input[type=range] { width:100%; }
-  code { font:12px Consolas, "SF Mono", ui-monospace, monospace; }
+  code { font:12px ui-monospace, "SF Mono", Menlo, monospace; }
 
-  .app { display:flex; flex-wrap:wrap; min-height:100vh; }
-
-  /* ---------- device pane ---------- */
-  .device { flex:1 1 300px; background:var(--surface); border-right:1px solid var(--line); padding:20px; display:flex; flex-direction:column; gap:16px; }
-  @media (min-width:900px) { .device { flex:0 0 320px; position:sticky; top:0; height:100vh; overflow:auto; } }
-  .dev-head h1 { font-size:20px; line-height:28px; }
-  .status { display:flex; align-items:center; gap:6px; color:var(--mut); font-size:13px; }
-  .dot { width:8px; height:8px; border-radius:50%; background:var(--line2); display:inline-block; }
+  /* ---------- left: device panel ---------- */
+  .device { flex:1 1 340px; max-width:100%; background:var(--panel); border-radius:14px; padding:24px; display:flex; flex-direction:column; gap:18px; }
+  @media (min-width:900px) { .device { position:sticky; top:24px; flex:0 0 360px; } }
+  .dev-head { display:flex; justify-content:space-between; align-items:flex-start; gap:10px; }
+  .dev-head h1 { font-size:22px; font-weight:600; letter-spacing:-.015em; }
+  .status { display:flex; align-items:center; gap:6px; color:var(--mut); }
+  .dot { width:8px; height:8px; border-radius:50%; background:var(--bad); display:inline-block; }
   .dot.on { background:var(--ok); }
-  .conn { display:flex; gap:8px; }
-  .conn select { flex:1; min-width:0; }
+  .icon-btn { width:40px; height:40px; padding:0; display:inline-flex; align-items:center; justify-content:center; }
+  .icon-btn svg { width:18px; height:18px; }
+  .conn { display:flex; flex-wrap:wrap; gap:8px; }
+  .conn select { flex:1 1 140px; }
+  .hero { background:var(--inset); border-radius:12px; padding:20px 10px 16px; display:flex; flex-direction:column; align-items:center; gap:14px; }
+  .buds { display:flex; justify-content:center; gap:4px; }
+  .buds img { width:116px; aspect-ratio:231/261; object-fit:contain; }
+  .color { display:flex; align-items:center; gap:8px; font-size:12px; color:var(--mut); }
+  .color select { min-height:30px; font-size:12px; padding:0 10px; border-radius:8px; background:var(--card); }
+  .bat { width:100%; display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); text-align:center; }
+  .bat > div { display:flex; flex-direction:column; gap:1px; }
+  .bat > div + div { border-left:1px solid var(--line2); }
+  .bat b { font-size:20px; font-weight:600; font-variant-numeric:tabular-nums; }
+  .bat small { font-size:12px; color:var(--mut); min-height:1.3em; }
+  .label { font-size:13px; font-weight:600; color:var(--mut); }
+  .seg { display:grid; grid-auto-flow:column; grid-auto-columns:minmax(0,1fr); background:var(--inset); border-radius:14px; padding:4px; gap:2px; }
+  .seg button { background:transparent; color:var(--fg2); border-radius:11px; min-height:42px; padding:0 6px; font-weight:500; }
+  .seg button.sel { background:var(--seg-sel); color:var(--acc); font-weight:600; box-shadow:var(--shadow); }
+  .dev-actions { display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:8px; margin-top:auto; }
+  .theme { display:flex; justify-content:space-between; align-items:center; gap:10px; border-top:1px solid var(--line); padding-top:14px; }
+  .theme .seg { grid-auto-columns:auto; }
+  .theme .seg button { min-height:32px; padding:0 12px; font-size:13px; }
 
-  .buds { display:grid; grid-template-columns:1fr 1fr; gap:8px; padding:8px 0 0; }
-  .bud { display:flex; flex-direction:column; align-items:center; gap:6px; }
-  .bud img { width:100%; max-width:120px; aspect-ratio:231/261; object-fit:contain; }
-  .bud .side { font-size:12px; color:var(--mut); }
-  .bud b { font-size:20px; line-height:24px; font-weight:600; font-variant-numeric:tabular-nums; }
-  .bud small, .case small { font-size:12px; color:var(--mut); min-height:16px; }
-  .case { display:flex; justify-content:center; gap:6px; align-items:baseline; font-size:13px; margin-top:8px; padding-top:10px; border-top:1px solid var(--line); }
-  .case b { font-weight:600; font-variant-numeric:tabular-nums; }
-  .color-row { display:flex; justify-content:center; align-items:center; gap:8px; font-size:12px; color:var(--mut); margin-top:8px; }
-  .color-row select { min-height:28px; font-size:12px; padding:2px 8px; }
-
-  .field-label { font-size:12px; color:var(--mut); margin-bottom:6px; }
-  .seg { display:flex; border:1px solid var(--line2); border-radius:4px; overflow:hidden; }
-  .seg button { flex:1; border:0; border-radius:0; background:var(--card); min-width:0; padding:4px 6px; }
-  .seg button + button { border-left:1px solid var(--line2); }
-  .seg button.sel { background:var(--acc); color:var(--acc-fg); }
-  .dev-actions { display:flex; gap:8px; }
-  .dev-actions button { flex:1; }
-  .dev-foot { margin-top:auto; display:flex; justify-content:space-between; align-items:center; gap:8px; padding-top:12px; border-top:1px solid var(--line); font-size:13px; }
-
-  /* ---------- settings ---------- */
-  .settings { flex:999 1 520px; min-width:0; padding:20px 32px 40px; }
-  .settings-inner { max-width:860px; }
-  .tabs { display:flex; flex-wrap:wrap; gap:4px; margin:0 0 20px -12px; }
-  .tabs button { border:0; background:transparent; padding:6px 12px; color:var(--mut); position:relative; }
-  .tabs button:hover { background:var(--hover); }
-  .tabs button[aria-selected="true"] { color:var(--fg); font-weight:600; }
-  .tabs button[aria-selected="true"]::after { content:""; position:absolute; left:12px; right:12px; bottom:0; height:3px; border-radius:2px; background:var(--acc); }
-  h2 { font-size:14px; margin:24px 0 8px; }
-  h2:first-child { margin-top:0; }
-  .group { background:var(--card); border:1px solid var(--line); border-radius:6px; }
-  .row { display:flex; flex-wrap:wrap; align-items:center; gap:8px 16px; min-height:52px; padding:8px 16px; }
-  .row + .row { border-top:1px solid var(--line); }
+  /* ---------- right: settings ---------- */
+  .settings { flex:999 1 520px; min-width:0; background:var(--card); border-radius:14px; padding:12px 28px 28px; }
+  .tabs { display:flex; flex-wrap:wrap; gap:4px; border-bottom:1px solid var(--line); margin-bottom:20px; }
+  .tabs button { background:transparent; border-radius:0; color:var(--mut); padding:12px 14px; min-height:44px; border-bottom:2px solid transparent; margin-bottom:-1px; }
+  .tabs button[aria-selected="true"] { color:var(--fg); font-weight:600; border-bottom-color:var(--acc); }
+  section + section { margin-top:26px; }
+  .sec-head { display:flex; justify-content:space-between; align-items:baseline; gap:12px; margin-bottom:12px; }
+  .sec-head h2 { font-size:16px; font-weight:600; }
+  .row { display:flex; flex-wrap:wrap; align-items:center; gap:12px 16px; min-height:60px; padding:8px 0; border-bottom:1px solid var(--line); }
+  .row:last-child { border-bottom:0; }
   .row > .txt { flex:1 1 220px; display:flex; flex-direction:column; }
-  .row > .txt small { font-size:12px; color:var(--mut); }
-  .row select { min-width:200px; }
+  .row > .txt span:first-child { font-weight:500; }
+  .row > .txt span + span { font-size:13px; color:var(--mut); }
+  .row select { min-width:200px; background:var(--inset); }
   .row input[type=range] { flex:0 1 240px; }
-  .eq { display:grid; grid-template-columns:repeat(6, minmax(0,1fr)); }
-  @media (max-width:760px) { .eq { grid-template-columns:repeat(3, minmax(0,1fr)); } .settings { padding:16px; } }
-  .eq button + button { border-left:1px solid var(--line2); }
-  .warn { border:1px solid var(--warn); color:var(--warn); border-radius:6px; padding:10px 14px; margin-bottom:16px; }
-  .btns { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
-  .inline { display:inline-flex; align-items:center; gap:6px; }
+  .eq { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:8px; }
+  .eq button { background:var(--card); border:1px solid var(--line2); min-height:48px; }
+  .eq button.sel { border:2px solid var(--acc); background:var(--acc-soft); font-weight:600; }
+  .warn { border:1px solid var(--warn); color:var(--warn); border-radius:14px; padding:12px 14px; margin-bottom:16px; background:transparent; }
+  .btns { display:flex; flex-wrap:wrap; gap:8px; }
 
   /* air mouse */
-  .mouse { display:grid; grid-template-columns:220px 1fr; gap:16px; align-items:start; padding:16px; }
-  @media (max-width:640px) { .mouse { grid-template-columns:1fr; } }
-  #viz { width:220px; height:180px; border:1px solid var(--line); border-radius:4px; display:block; }
-  .stats { font:12px/18px Consolas, "SF Mono", ui-monospace, monospace; color:var(--mut); white-space:pre; margin-top:8px; }
+  .mouse { display:grid; grid-template-columns:220px 1fr; gap:18px; align-items:start; }
+  @media (max-width:640px) { .mouse { grid-template-columns:1fr; } .eq { grid-template-columns:repeat(2, minmax(0,1fr)); } .settings { padding:12px 18px 22px; } }
+  #viz { width:220px; height:180px; background:var(--inset); border-radius:14px; display:block; }
+  .stats { font:12px/1.6 ui-monospace, "SF Mono", Menlo, monospace; color:var(--mut); white-space:pre; margin-top:10px; }
   .kv { display:grid; grid-template-columns:auto 1fr; gap:10px 14px; align-items:center; }
   .kv b { font-weight:600; font-variant-numeric:tabular-nums; }
-  #pad { position:relative; height:260px; border:1px dashed var(--line2); border-radius:6px; overflow:hidden; margin-top:12px; }
-  #vcursor { position:absolute; left:-8px; top:-8px; width:16px; height:16px; border-radius:50%; background:var(--acc); pointer-events:none; }
-  #vcursor.flash { background:var(--ok); }
+  #pad { position:relative; height:260px; background:var(--inset); border-radius:14px; overflow:hidden; margin-top:16px; }
+  #vcursor { position:absolute; left:-8px; top:-8px; width:16px; height:16px; border-radius:50%; background:var(--acc); box-shadow:0 0 0 4px color-mix(in srgb, var(--acc) 30%, transparent); pointer-events:none; }
+  #vcursor.flash { background:var(--ok); box-shadow:0 0 0 8px color-mix(in srgb, var(--ok) 35%, transparent); }
   .target { position:absolute; width:56px; height:56px; border-radius:50%; border:2px solid var(--line2); }
   .target.hit { background:var(--ok); border-color:var(--ok); }
 
-  #log { font:12px/18px Consolas, "SF Mono", ui-monospace, monospace; height:360px; overflow:auto; white-space:pre-wrap; color:var(--mut); padding:12px 16px; }
+  /* developer */
+  #log { font:12px/1.55 ui-monospace, "SF Mono", Menlo, monospace; height:340px; overflow:auto; white-space:pre-wrap; color:var(--mut); background:var(--inset); border-radius:14px; padding:12px 14px; }
 </style>
 </head>
 <body>
 <div class="app">
 
-  <!-- ===== Device pane ===== -->
+  <!-- ===== Device panel ===== -->
   <aside class="device" aria-label="Device">
     <div class="dev-head">
-      <h1 id="devName">Galaxy Buds</h1>
-      <span class="status"><span class="dot" id="dot"></span><span id="connText">Not connected</span></span>
+      <div>
+        <h1 id="devName">Galaxy Buds</h1>
+        <span class="status"><span class="dot" id="dot"></span><span id="connText">Not connected</span></span>
+      </div>
+      <button class="icon-btn" id="refresh" aria-label="Refresh status" title="Refresh status" disabled>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg>
+      </button>
     </div>
 
     <div class="conn">
@@ -137,46 +145,46 @@
       <button class="primary" id="connect">Connect</button>
     </div>
 
-    <div>
+    <div class="hero">
       <div class="buds">
-        <div class="bud"><img id="imgL" alt="Left earbud"><span class="side">Left</span><b id="batL">–</b><small id="plL"></small></div>
-        <div class="bud"><img id="imgR" alt="Right earbud"><span class="side">Right</span><b id="batR">–</b><small id="plR"></small></div>
+        <img id="imgL" alt="Left earbud">
+        <img id="imgR" alt="Right earbud">
       </div>
-      <div class="case"><span class="muted">Case</span><b id="batC">–</b><small id="plC"></small></div>
-      <label class="color-row">Color <select id="budColor"></select></label>
+      <div class="bat">
+        <div><b id="batL">–</b><small>Left</small><small id="plL"></small></div>
+        <div><b id="batC">–</b><small>Case</small><small id="plC"></small></div>
+        <div><b id="batR">–</b><small>Right</small><small id="plR"></small></div>
+      </div>
+      <label class="color">Color <select id="budColor"></select></label>
     </div>
 
     <div class="needs-conn">
-      <div class="field-label">Noise control</div>
+      <div class="label" style="margin-bottom:10px">Noise controls</div>
       <div class="seg" id="noise"></div>
     </div>
 
     <div class="dev-actions needs-conn">
-      <button id="findStart">Find earbuds</button>
-      <button id="findStop">Stop</button>
+      <button id="findStart">Find my earbuds</button>
+      <button id="findStop">Stop beeping</button>
     </div>
-    <div class="dev-actions">
-      <button id="refresh" disabled>Refresh</button>
-      <button id="disconnect" disabled>Disconnect</button>
-    </div>
+    <button class="danger" id="disconnect" disabled>Disconnect</button>
 
-    <div class="dev-foot">
-      <label for="theme" class="muted">Theme</label>
-      <select id="theme">
-        <option value="system">Use system setting</option>
-        <option value="light">Light</option>
-        <option value="dark">Dark</option>
-      </select>
+    <div class="theme">
+      <span class="label">Appearance</span>
+      <div class="seg" id="theme" role="radiogroup" aria-label="Appearance">
+        <button data-theme="system" role="radio">System</button>
+        <button data-theme="light" role="radio">Light</button>
+        <button data-theme="dark" role="radio">Dark</button>
+      </div>
     </div>
   </aside>
 
   <!-- ===== Settings ===== -->
   <main class="settings">
-   <div class="settings-inner">
     <div class="tabs" role="tablist" aria-label="Settings">
       <button role="tab" aria-selected="true" aria-controls="tab-sound" id="t-sound">Sound</button>
-      <button role="tab" aria-selected="false" aria-controls="tab-controls" id="t-controls">Controls</button>
-      <button role="tab" aria-selected="false" aria-controls="tab-labs" id="t-labs">Air mouse</button>
+      <button role="tab" aria-selected="false" aria-controls="tab-controls" id="t-controls">Earbud controls</button>
+      <button role="tab" aria-selected="false" aria-controls="tab-labs" id="t-labs">Labs</button>
       <button role="tab" aria-selected="false" aria-controls="tab-dev" id="t-dev">Developer</button>
     </div>
 
@@ -186,75 +194,78 @@
 
     <!-- Sound -->
     <div role="tabpanel" id="tab-sound" aria-labelledby="t-sound" class="needs-conn">
-      <h2>Equalizer</h2>
-      <div class="seg eq" id="eq"></div>
+      <section>
+        <div class="sec-head"><h2>Equalizer</h2><span class="muted small">Applies to both earbuds</span></div>
+        <div class="eq" id="eq"></div>
+      </section>
 
-      <h2>Listening</h2>
-      <div class="group">
+      <section>
+        <div class="sec-head"><h2>Ambient and listening</h2></div>
         <div class="row" id="ambientBox">
-          <label class="txt" for="ambient">Ambient sound volume <small id="ambVal"></small></label>
+          <label class="txt" for="ambient"><span>Ambient sound volume <b id="ambVal"></b></span><span>How much of your surroundings you hear</span></label>
           <input type="range" id="ambient" min="0" max="2" step="1">
         </div>
         <label class="row" id="ancLevelRow">
-          <span class="txt">High noise cancelling</span>
+          <span class="txt"><span>Noise cancelling level: high</span><span>Stronger cancelling</span></span>
           <input type="checkbox" id="ancHigh">
         </label>
         <label class="row">
-          <span class="txt">Detect conversations<small>Switches to ambient sound when you start talking</small></span>
+          <span class="txt"><span>Detect conversations</span><span>Switch to ambient sound when you speak</span></span>
           <input type="checkbox" id="detectConv">
         </label>
-      </div>
-
-      <h2>Connection</h2>
-      <div class="group">
         <label class="row">
-          <span class="txt">Pause media when an earbud is removed</span>
+          <span class="txt"><span>Pause when removed</span><span>Media pauses when you take an earbud out</span></span>
           <input type="checkbox" id="autoPause">
         </label>
         <label class="row">
-          <span class="txt">Seamless connection</span>
+          <span class="txt"><span>Seamless connection</span><span>Switch to the device you are using</span></span>
           <input type="checkbox" id="seamless">
         </label>
-      </div>
+      </section>
     </div>
 
-    <!-- Controls -->
+    <!-- Earbud controls -->
     <div role="tabpanel" id="tab-controls" aria-labelledby="t-controls" class="needs-conn" hidden>
-      <h2>Touch</h2>
-      <div class="group">
+      <section>
+        <div class="sec-head"><h2>Touch</h2></div>
         <label class="row" id="lockRow">
-          <span class="txt">Lock touchpad</span>
+          <span class="txt"><span>Lock touch controls</span><span>Ignore taps on both earbuds</span></span>
           <input type="checkbox" id="lock">
         </label>
         <div class="row">
-          <label class="txt" for="holdL">Touch and hold (left)</label>
+          <label class="txt" for="holdL"><span>Touch and hold, left</span><span>Pick both sides to apply</span></label>
           <select id="holdL"></select>
         </div>
         <div class="row">
-          <label class="txt" for="holdR">Touch and hold (right)<small>Set both sides to apply</small></label>
+          <label class="txt" for="holdR"><span>Touch and hold, right</span></label>
           <select id="holdR"></select>
         </div>
-      </div>
-
-      <h2>Find my earbuds</h2>
-      <div class="group">
-        <label class="row"><span class="txt">Mute left earbud</span><input type="checkbox" id="muteL"></label>
-        <label class="row"><span class="txt">Mute right earbud</span><input type="checkbox" id="muteR"></label>
-      </div>
+      </section>
+      <section>
+        <div class="sec-head"><h2>Find my earbuds</h2><span class="muted small">Start and stop from the device panel</span></div>
+        <label class="row">
+          <span class="txt"><span>Mute left earbud</span><span>Silence the side you already found</span></span>
+          <input type="checkbox" id="muteL">
+        </label>
+        <label class="row">
+          <span class="txt"><span>Mute right earbud</span></span>
+          <input type="checkbox" id="muteR">
+        </label>
+      </section>
     </div>
 
-    <!-- Air mouse -->
+    <!-- Labs: air mouse -->
     <div role="tabpanel" id="tab-labs" aria-labelledby="t-labs" hidden>
-      <div class="btns">
-        <button class="primary" id="trackStart" disabled>Start head tracking</button>
-        <button id="trackStop" disabled>Stop</button>
-        <button id="detect">Detect axes</button>
-        <button id="recenter">Recenter</button>
-        <button id="gyroCal">Calibrate gyro</button>
-        <span class="muted">Cursor: <b id="clutchState"></b></span>
-      </div>
-      <p class="muted" id="detectMsg">Keep the bud still for calibration. Out of your ear, cover its inner proximity sensor with a fingertip or tape so it thinks it is worn.</p>
-      <div class="group">
+      <section>
+        <div class="sec-head"><h2>Air mouse</h2><span class="muted small">Cursor: <b id="clutchState"></b></span></div>
+        <div class="btns">
+          <button class="primary" id="trackStart" disabled>Start head tracking</button>
+          <button id="trackStop" disabled>Stop</button>
+          <button id="detect">Detect axes</button>
+          <button id="recenter">Recenter</button>
+          <button id="gyroCal">Calibrate gyro</button>
+        </div>
+        <p class="muted small" id="detectMsg">Keep the bud still for calibration. Out of your ear, cover its inner proximity sensor with a fingertip or tape so it thinks it is worn.</p>
         <div class="mouse">
           <div>
             <canvas id="viz" width="440" height="360"></canvas>
@@ -265,50 +276,59 @@ pitch    <span id="pitch">–</span> °
 event    <span id="sensorEvt">–</span></div>
           </div>
           <div class="kv">
-            <label for="hSrc">Horizontal from</label><span class="btns"><select id="hSrc"></select><label class="inline"><input type="checkbox" id="hInv"> Invert</label></span>
-            <label for="vSrc">Vertical from</label><span class="btns"><select id="vSrc"></select><label class="inline"><input type="checkbox" id="vInv"> Invert</label></span>
+            <label for="hSrc">Horizontal from</label><span class="btns"><select id="hSrc"></select><label class="btns" style="align-items:center"><input type="checkbox" id="hInv"> invert</label></span>
+            <label for="vSrc">Vertical from</label><span class="btns"><select id="vSrc"></select><label class="btns" style="align-items:center"><input type="checkbox" id="vInv"> invert</label></span>
             <label for="sens">Sensitivity (px/°) <b id="sensVal"></b></label><input type="range" id="sens" min="2" max="100" step="1">
             <label for="accel">Acceleration <b id="accelVal"></b></label><input type="range" id="accel" min="0" max="2" step="0.1">
             <label for="dead">Dead zone (°/s) <b id="deadVal"></b></label><input type="range" id="dead" min="0" max="30" step="1">
             <label for="smooth">Smoothing <b id="smoothVal"></b></label><input type="range" id="smooth" min="0" max="0.9" step="0.05">
           </div>
         </div>
-      </div>
-      <div class="btns" style="margin-top:12px">
-        <label class="inline"><input type="checkbox" id="tapClick"> Tap bud to click</label>
-        <label class="inline"><input type="checkbox" id="helper"> Move system cursor</label>
-        <span class="muted">Helper port <input type="text" id="helperPort" value="8766" style="width:72px" aria-label="Helper port"> <span id="helperState">off</span></span>
-        <button id="resetCfg">Reset settings</button>
-      </div>
-      <div id="pad">
-        <div class="target" style="left:12%;top:20%"></div>
-        <div class="target" style="left:45%;top:60%"></div>
-        <div class="target" style="left:78%;top:25%"></div>
-        <div id="vcursor"></div>
-      </div>
-      <p class="muted">Test pad: aim at a circle and click (tap the bud, or press Enter). Hold Space to pause the cursor while you reposition the bud.</p>
+        <div class="btns" style="margin-top:14px;align-items:center">
+          <label class="btns" style="align-items:center"><input type="checkbox" id="tapClick"> Tap bud to click</label>
+          <label class="btns" style="align-items:center"><input type="checkbox" id="helper"> Move system cursor</label>
+          <span class="muted">helper port <input type="text" id="helperPort" value="8766" style="width:72px" aria-label="Helper port"> <span id="helperState">off</span></span>
+          <button id="resetCfg">Reset settings</button>
+        </div>
+        <div id="pad">
+          <div class="target" style="left:12%;top:20%"></div>
+          <div class="target" style="left:45%;top:60%"></div>
+          <div class="target" style="left:78%;top:25%"></div>
+          <div id="vcursor"></div>
+        </div>
+        <p class="muted small">Test pad: aim at a circle and click (tap the bud, or press Enter). Hold Space to pause the cursor while you reposition the bud.</p>
+      </section>
     </div>
 
     <!-- Developer -->
     <div role="tabpanel" id="tab-dev" aria-labelledby="t-dev" hidden>
-      <h2>Raw message</h2>
-      <div class="btns">
-        <input type="text" id="rawId" placeholder="Message ID (dec or 0x..)" style="width:190px" aria-label="Message ID">
-        <input type="text" id="rawPayload" placeholder="Payload hex, e.g. 01 02" style="flex:1 1 200px" aria-label="Payload">
-        <button class="primary" id="rawSend">Send</button>
-      </div>
-      <h2>Log</h2>
-      <div class="group"><div id="log"></div></div>
+      <section>
+        <div class="sec-head"><h2>Raw message</h2></div>
+        <div class="btns">
+          <input type="text" id="rawId" placeholder="Msg id (dec or 0x..)" style="width:170px" aria-label="Message id">
+          <input type="text" id="rawPayload" placeholder="Payload hex, e.g. 01 02" style="flex:1 1 200px" aria-label="Payload">
+          <button class="primary" id="rawSend">Send</button>
+        </div>
+      </section>
+      <section>
+        <div class="sec-head"><h2>Log</h2></div>
+        <div id="log"></div>
+      </section>
     </div>
-   </div>
   </main>
 </div>
 
 <script>
-  // ---------- theme ----------
-  const themeSel = document.getElementById('theme');
-  themeSel.value = document.documentElement.dataset.theme;
-  themeSel.onchange = () => { document.documentElement.dataset.theme = themeSel.value; localStorage.setItem('budsTheme', themeSel.value); };
+  // ---------- appearance (System / Light / Dark) ----------
+  const themeSeg = document.getElementById('theme');
+  const markTheme = (t) => themeSeg.querySelectorAll('button').forEach((b) => {
+    const on = b.dataset.theme === t; b.classList.toggle('sel', on); b.setAttribute('aria-checked', on);
+  });
+  markTheme(document.documentElement.dataset.theme);
+  themeSeg.addEventListener('click', (e) => {
+    const t = e.target.closest('button')?.dataset.theme; if (!t) return;
+    document.documentElement.dataset.theme = t; localStorage.setItem('budsTheme', t); markTheme(t);
+  });
 
   // ---------- tabs ----------
   const tabs = [...document.querySelectorAll('[role=tab]')];
@@ -325,9 +345,9 @@ event    <span id="sensorEvt">–</span></div>
   });
   showTab(tabs[0]);
 
-  // ---------- earbud images (renders from GalaxyBudsClient, img/buds/<Model><Color>-<0 left|1 right>.png) ----------
+  // ---------- earbud photos (renders from GalaxyBudsClient: img/buds/<Model><Color>-<0 left|1 right>.png) ----------
   const COLORS = {
-    Buds:     ['BudsPlus', ['White', 'Black', 'Blue', 'Pink']],          // no renders of the original Buds; Buds+ look the same
+    Buds:     ['BudsPlus', ['White', 'Black', 'Blue', 'Pink']],   // no renders of the original Buds; Buds+ look the same
     BudsPlus: ['BudsPlus', ['White', 'Black', 'Blue', 'DeepBlue', 'Pink', 'Purple', 'Red', 'ThomBrown']],
     BudsLive: ['BudsLive', ['White', 'Black', 'Bronze', 'Blue', 'Grey', 'Red', 'ThomBrown']],
     BudsPro:  ['BudsPro',  ['White', 'Black', 'Silver', 'Violet']],
@@ -345,8 +365,8 @@ event    <span id="sensorEvt">–</span></div>
   const modelSel = document.getElementById('model'), colorSel = document.getElementById('budColor');
   function setImages() {
     const [prefix, colors] = COLORS[modelSel.value] ?? COLORS.Buds2Pro;
-    const key = 'budsColor:' + modelSel.value;
-    const color = colors.includes(localStorage.getItem(key)) ? localStorage.getItem(key) : colors[0];
+    const key = 'budsColor:' + modelSel.value, saved = localStorage.getItem(key);
+    const color = colors.includes(saved) ? saved : colors[0];
     colorSel.replaceChildren(...colors.map((c) => new Option(COLOR_NAMES[c] ?? c, c, false, c === color)));
     document.getElementById('imgL').src = `img/buds/${prefix}${color}-0.png`;
     document.getElementById('imgR').src = `img/buds/${prefix}${color}-1.png`;
