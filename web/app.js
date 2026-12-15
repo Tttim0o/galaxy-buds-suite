@@ -9,7 +9,7 @@ let model = localStorage.getItem('budsModel') || 'Buds2Pro';
 
 // ---------- UI setup ----------
 for (const [k, m] of Object.entries(MODELS)) $('model').add(new Option(m.name, k, false, k === model));
-$('model').onchange = () => { model = $('model').value; localStorage.setItem('budsModel', model); buildModelUi(); };
+$('model').onchange = () => { model = $('model').value; localStorage.setItem('budsModel', model); buildModelUi(); setConnected(false); };
 
 if (!('serial' in navigator)) $('unsupported').classList.remove('hidden');
 
@@ -82,7 +82,8 @@ function setConnected(on) {
   $('dot').classList.toggle('on', on);
   $('connect').disabled = on; $('model').disabled = on;
   $('disconnect').disabled = !on; $('refresh').disabled = !on;
-  document.querySelectorAll('#controls button, #controls input, #controls select, #rawSend').forEach((e) => (e.disabled = !on));
+  $('connText').textContent = on ? `Connected · ${MODELS[model].name}` : 'Not connected';
+  document.querySelectorAll('.needs-conn button, .needs-conn input, .needs-conn select, #rawSend').forEach((e) => (e.disabled = !on));
   bus.dispatchEvent(new CustomEvent('conn', { detail: on }));
 }
 setConnected(false);

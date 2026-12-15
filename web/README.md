@@ -20,6 +20,12 @@ Battery and wear status, noise control (Off/ANC/Ambient/Adaptive), ambient volum
 touchpad lock, touch-and-hold actions, Find My Earbuds with per-side mute, auto-pause,
 detect conversations, seamless connection, and a raw message console.
 
+## Layout
+A device panel on the left (battery, noise controls, Find my earbuds, connect) and tabbed settings on
+the right: **Sound**, **Earbud controls**, **Labs** (air mouse) and **Developer** (raw messages and log).
+**Appearance** at the bottom of the device panel switches between System, Light and Dark; the choice is
+saved in the browser.
+
 ## Air mouse
 Turns an earbud into a pointer using its head-tracking stream (an orientation quaternion; the page shows the measured rate;
 supported on Buds Pro, Buds2 Pro, Buds3, Buds3 Pro, Buds4/4 Pro, and on Buds2/Live with newer firmware).
