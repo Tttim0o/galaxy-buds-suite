@@ -5,6 +5,7 @@ export const UUID = {
   SppLegacy: '00001102-0000-1000-8000-00805f9b34fd', // Buds (2019)
   SppStandard: '00001101-0000-1000-8000-00805f9b34fb', // Buds+, Live, Pro
   SppNew: '2e73a4ad-332d-41fc-90e2-16bef06523f2', // Buds2 and newer
+  SmepSpp: 'f8620674-a1ed-41ab-a8b9-de9ad655729d', // alternative channel, used to rename
 };
 
 export const MsgId = {
@@ -45,7 +46,22 @@ export const MsgId = {
   OUTSIDE_DOUBLE_TAP: 149,
   CHECK_THE_FIT_OF_EARBUDS: 157,
   CHECK_THE_FIT_OF_EARBUDS_RESULT: 158,
+  EXTRA_HIGH_AMBIENT: 150,
+  SET_SIDETONE: 139,
+  SET_HEARING_ENHANCEMENTS: 143, // stereo balance
+  SET_DETECT_CONVERSATIONS_DURATION: 123,
+  SET_TOUCH_AND_HOLD_NOISE_CONTROLS: 121,
+  ADAPTIVE_EQ_VOLUME_CONTROL: 217, // adaptive volume
+  ADAPTIVE_EQ_CONTROL: 218,
+  UASC_SIREN_DETECT: 222,
+  SELF_TEST: 171,
+  SOC_BATTERY_CYCLE: 206,
+  UNK_SPP_ALT: 1, // wrapper for the alternative (SMEP) channel
 };
+// Inner ids of the alternative channel
+export const AltId = { WRITE_PROPERTY: 67, READ_PROPERTY: 68, NOTIFY_PROPERTY: 69 };
+export const AltProp = { SUPPORTED_FEATURES: 256, FEATURE_CHANGE_DEVICE_NAME: 281, ALL_CURRENT_STATES: 512, STATE_CURRENT_NAME: 550,
+  CMD_PERSONALIZED_NAME_TIMESTAMP: 775, CMD_PERSONALIZED_NAME_VALUE: 776 };
 export const MsgName = Object.fromEntries(Object.entries(MsgId).map(([k, v]) => [v, k]));
 
 // Per-model spec subset. noise: 'modes' (NOISE_CONTROLS 0..3), 'ambient' (SET_AMBIENT_MODE bool), 'anc' (SET_NOISE_REDUCTION bool)
@@ -79,12 +95,32 @@ export const FEATURE = {
   ambientCustom: has('BudsPro', ...POST_BUDS2),
   fitTest: has(...POST_BUDS2), // GearFitTest
   customEq: has('Buds3', 'Buds3Pro', 'Buds3Fe', 'Buds4', 'Buds4Pro'),
+  extraLoud: has('BudsPlus', 'Buds2Pro', 'Buds3Pro'), // AmbientExtraLoud
+  sidetone: has('BudsPlus', 'BudsPro', ...POST_BUDS2), // AmbientSidetone
+  stereoBalance: has('BudsLive', 'BudsPro', ...POST_BUDS2), // StereoPan
+  detectConversations: has('BudsPro', 'Buds2Pro', 'Buds3Pro', 'Buds4Pro'),
+  noiseCycle: has('BudsPro', ...POST_BUDS2), // NoiseControlModeDualSide: touch and hold cycles noise modes per side
+  adaptiveVolume: has('Buds4', 'Buds4Pro'),
+  adaptiveEq: has('Buds4', 'Buds4Pro'),
+  sirenDetect: has('Buds4', 'Buds4Pro'),
+  voltage: has('Buds', 'BudsPlus', 'BudsLive', 'BudsPro'), // the newer models report no usable voltage
+  current: has('Buds'),
+  rename: has(...POST_BUDS2),
 };
+// Touch and hold noise control cycles: [label, bitmask Ambient=1, Adaptive=2, Off=4, ANC=8]
+export const NOISE_CYCLES = [['ANC ↔ Off', 12], ['Ambient ↔ Off', 5], ['ANC ↔ Ambient', 9]];
+// Self test result bits (SelfTestDecoder): a set bit means the check failed
+export const SELF_TEST_CHECKS = ['Hardware version', 'Software version', 'Touch firmware', 'Serial number (left)',
+  'Serial number (right)', 'Bluetooth address (left)', 'Bluetooth address (right)', 'Accelerometer X (left)',
+  'Accelerometer Y (left)', 'Accelerometer Z (left)', 'Accelerometer X (right)', 'Accelerometer Y (right)',
+  'Accelerometer Z (right)', 'Proximity sensor (left)', 'Proximity sensor (right)', 'Thermistor (left)',
+  'Thermistor (right)', 'Fuel gauge (left)', 'Battery voltage (left)', 'Battery current (left)', 'Fuel gauge (right)',
+  'Battery voltage (right)', 'Battery current (right)', 'Hall sensor (left)', 'Hall sensor (right)'];
 export const AMBIENT_CUSTOM_MAX = (m) => (m === 'BudsPro' ? 4 : 2); // per-side level; tone is always 0..4
 export const EQ_BANDS = ['63', '125', '250', '500', '1k', '2k', '4k', '8k', '16k'];
 export const EQ_CUSTOM = 7; // EQUALIZER value that selects the custom band table
 
-const SOM = 0xfd, EOM = 0xdd, LEGACY_SOM = 0xfe, LEGACY_EOM = 0xee;
+const SOM = 0xfd, EOM = 0xdd, LEGACY_SOM = 0xfe, LEGACY_EOM = 0xee, ALT_SOM = 0xfc, ALT_EOM = 0xcc;
 
 // CRC-16/CCITT (XMODEM: poly 0x1021, init 0), same table as Utils/Crc16.cs
 const CRC_TAB = (() => {
@@ -102,23 +138,24 @@ export function crc16(bytes) {
   return crc;
 }
 
-export function encode(modelKey, id, payload = [], isResponse = false) {
-  const legacy = MODELS[modelKey]?.legacy;
+// alt: frame for the alternative (SMEP) channel, which always uses the standard header
+export function encode(modelKey, id, payload = [], isResponse = false, alt = false) {
+  const legacy = !alt && MODELS[modelKey]?.legacy;
   const size = 1 + payload.length + 2; // id + payload + crc
-  const out = [legacy ? LEGACY_SOM : SOM];
+  const out = [alt ? ALT_SOM : legacy ? LEGACY_SOM : SOM];
   if (legacy) out.push(isResponse ? 1 : 0, size & 0xff);
   else out.push(size & 0xff, ((size >> 8) & 0xff) | (isResponse ? 0x10 : 0));
   const crc = crc16([id, ...payload]);
-  out.push(id, ...payload, crc & 0xff, crc >> 8, legacy ? LEGACY_EOM : EOM);
+  out.push(id, ...payload, crc & 0xff, crc >> 8, alt ? ALT_EOM : legacy ? LEGACY_EOM : EOM);
   return Uint8Array.from(out);
 }
 
 // Streaming decoder: feed() raw bytes, returns array of {id, type, payload}
 export class Decoder {
-  constructor(modelKey) { this.legacy = !!MODELS[modelKey]?.legacy; this.buf = []; }
+  constructor(modelKey, alt = false) { this.alt = alt; this.legacy = !alt && !!MODELS[modelKey]?.legacy; this.buf = []; }
   feed(chunk) {
     for (const b of chunk) this.buf.push(b);
-    const som = this.legacy ? LEGACY_SOM : SOM, eom = this.legacy ? LEGACY_EOM : EOM;
+    const som = this.alt ? ALT_SOM : this.legacy ? LEGACY_SOM : SOM, eom = this.alt ? ALT_EOM : this.legacy ? LEGACY_EOM : EOM;
     const msgs = [];
     while (this.buf.length) {
       const start = this.buf.indexOf(som);
@@ -195,7 +232,21 @@ export function parseAllData(modelKey, p) {
     sw = String.fromCharCode(...p.slice(swAt, swAt + 20).filter((b) => b >= 32 && b < 127));
   }
   const touch = p[swAt + swLen];
-  return { hwVersion: hw, fwVersion: sw, ...(touch != null && { touchVersion: `0x${hexByte(touch)}` }) };
+  const out = { hwVersion: hw, fwVersion: sw, ...(touch != null && { touchVersion: `0x${hexByte(touch)}` }) };
+  // Battery sensors. Buds (2019): little-endian doubles; newer: int16 with a scale, after the version block.
+  const dv = new DataView(Uint8Array.from(p).buffer);
+  try {
+    if (legacy) {
+      Object.assign(out, { tempL: dv.getFloat64(33, true), tempR: dv.getFloat64(41, true), voltL: dv.getFloat64(57, true),
+        voltR: dv.getFloat64(81, true), currentL: dv.getFloat64(65, true), currentR: dv.getFloat64(89, true) });
+    } else {
+      const o = swLen;
+      Object.assign(out, { tempL: dv.getInt16(o + 35, true) * 0.1, tempR: dv.getInt16(o + 37, true) * 0.1,
+        voltL: dv.getInt16(o + 41, true) * 0.01, voltR: dv.getInt16(o + 47, true) * 0.01,
+        currentL: dv.getInt16(o + 43, true) * -0.1, currentR: dv.getInt16(o + 49, true) * -0.1 });
+    }
+  } catch { /* short payload: versions only */ }
+  return out;
 }
 
 // Fields after the colour block of the extended status (Buds Pro and newer, not Buds Live). Offsets as in
@@ -204,15 +255,35 @@ function parseExtendedTail(m, p) {
   const t = {}, rev = p[0];
   if (m === 'Buds' || m === 'BudsPlus' || m === 'BudsLive') return t;
   if (p.length > 24) t.ancHigh = p[24] === 1;
+  // touch and hold noise cycle of the right earbud (p[21]); older models: Off=1, Ambient=2, ANC=4
+  if (p.length > 21) {
+    const b = p[21];
+    t.noiseCycle = MODELS[m].adaptive ? b & 15 : (b & 1 ? 4 : 0) | (b & 2 ? 1 : 0) | (b & 4 ? 8 : 0);
+  }
+  const at = (o, f) => { if (p.length > o) f(p[o]); };
   const amb = (o) => { t.ambientCustom = { on: p[o] === 1, l: p[o + 1] >> 4, r: p[o + 1] & 15, tone: p[o + 2] }; };
   if (m === 'BudsPro') {
+    at(26, (v) => (t.detectConversations = v === 1));
+    at(27, (v) => (t.detectDuration = v > 2 ? 1 : v));
+    if (rev < 3) at(22, (v) => (t.extraLoud = v === 1));
+    if (rev >= 5) at(29, (v) => (t.stereoBalance = v));
     if (rev >= 7 && p.length > 31) t.doubleTapVolume = p[31] === 1;
     if (rev >= 8 && p.length > 35) { t.ncOneEarbud = p[32] === 1; amb(33); }
+    if (rev >= 9) at(36, (v) => (t.sidetone = v === 1));
   } else if (m === 'Buds2') {
+    at(25, (v) => (t.stereoBalance = v));
     if (rev >= 3 && p.length > 28) t.ncOneEarbud = p[28] === 1;
     if (rev >= 5 && p.length > 32) { amb(29); t.doubleTapVolume = p[32] === 1; }
-  } else if (p.length > 32) {
-    t.ncOneEarbud = p[28] === 1; amb(29); t.doubleTapVolume = p[32] === 1;
+    if (rev >= 6) at(33, (v) => (t.sidetone = v === 1));
+  } else if (p.length > 33) {
+    t.stereoBalance = p[25];
+    t.detectConversations = p[26] === 1; t.detectDuration = p[27] > 2 ? 1 : p[27];
+    t.ncOneEarbud = p[28] === 1; amb(29); t.doubleTapVolume = p[32] === 1; t.sidetone = p[33] === 1;
+    if (m === 'Buds2Pro' && rev >= 13) at(45, (v) => (t.extraLoud = v === 1));
+    if (m === 'Buds3Pro') at(44, (v) => (t.extraLoud = v === 1));
+    if (m === 'Buds4' || m === 'Buds4Pro') {
+      at(49, (v) => (t.adaptiveEq = v === 1)); at(50, (v) => (t.adaptiveVolume = v === 1)); at(52, (v) => (t.sirenDetect = v === 1));
+    }
   }
   return t;
 }
@@ -242,6 +313,8 @@ export function parseStatus(modelKey, id, p) {
       if (modelKey === 'BudsPlus') {
         s.ambient = !!p[8]; s.ambientVolume = p[9]; s.eq = p[11]; s.touchLock = !!p[12];
         s.gameMode = p[10] === 1; s.doubleTapVolume = p[14] === 1;
+        if (s.revision >= 8 && p.length > 19) s.sidetone = p[19] === 1;
+        if (s.revision >= 9 && p.length > 20) s.extraLoud = p[20] === 1;
       } else {
         s.eq = p[9];
         if (MODELS[modelKey].lock === 'simple') s.touchLock = p[10] === 1;
@@ -255,6 +328,7 @@ export function parseStatus(modelKey, id, p) {
           s.gestures = { tap: !!(b & 8), dbl: !!(b & 4), triple: !!(b & 2), hold: !!(b & 1) };
           if (lk === 'advancedCalls') Object.assign(s.gestures, { dblCall: !!(b & 16), holdCall: !!(b & 32) });
         }
+        if (modelKey === 'BudsLive' && s.revision >= 7 && p.length > 22) s.stereoBalance = p[22];
         Object.assign(s, parseExtendedTail(modelKey, p));
       }
       // Color of each bud: int16 LE at 15/17 (Buds+) or 14/16 (Buds Live and newer). Like GalaxyBudsClient, use the
@@ -273,6 +347,13 @@ export function parseStatus(modelKey, id, p) {
     s.serialL = ascii(p.slice(0, 11)); s.serialR = ascii(p.slice(11, 22));
   } else if (id === MsgId.CHECK_THE_FIT_OF_EARBUDS_RESULT && p.length >= 2) {
     s.fitL = p[0]; s.fitR = p[1]; // 0 bad, 1 good, 2 test failed
+  } else if (id === MsgId.SELF_TEST && p.length >= 4) {
+    const bits = (p[0] | (p[1] << 8) | (p[2] << 16) | (p[3] << 24)) >>> 0;
+    s.selfTest = SELF_TEST_CHECKS.map((name, i) => [name, !(bits & (2 ** i))]);
+  } else if (id === MsgId.SOC_BATTERY_CYCLE && p.length >= 16) {
+    // two big-endian int64 values (left, right) in 1/10000 cycles
+    const be = (o) => p.slice(o, o + 8).reduce((a, b) => a * 256 + b, 0);
+    s.cyclesL = Math.floor(be(0) / 10000); s.cyclesR = Math.floor(be(8) / 10000);
   } else if (id === MsgId.NOISE_CONTROLS_UPDATE) {
     s.noiseMode = p[0];
   } else if (id === MsgId.AMBIENT_MODE_UPDATED) {
@@ -321,6 +402,21 @@ export const Cmd = {
   fitTest: (on) => [MsgId.CHECK_THE_FIT_OF_EARBUDS, [on ? 1 : 0]],
   // [band count, gains -10..+10 as signed bytes]; only heard while EQUALIZER is set to EQ_CUSTOM
   customEqBands: (bands) => [MsgId.CUSTOM_EQUALIZE_SEND, [bands.length, ...bands.map((g) => g & 0xff)]],
+  extraLoud: (on) => [MsgId.EXTRA_HIGH_AMBIENT, [on ? 1 : 0]],
+  sidetone: (on) => [MsgId.SET_SIDETONE, [on ? 1 : 0]],
+  stereoBalance: (v /* 0 left .. 16 centre .. 32 right */) => [MsgId.SET_HEARING_ENHANCEMENTS, [v]],
+  detectDuration: (i /* 0: 5 s, 1: 10 s, 2: 15 s */) => [MsgId.SET_DETECT_CONVERSATIONS_DURATION, [i]],
+  // same cycle on both sides. Buds3 and newer take one bitmask byte per side, older ones [ANC, Ambient, Off] per side.
+  noiseCycle: (m, mask) => {
+    if (MODELS[m].adaptive) return [MsgId.SET_TOUCH_AND_HOLD_NOISE_CONTROLS, [mask, mask]];
+    const side = [mask & 8 ? 1 : 0, mask & 1 ? 1 : 0, mask & 4 ? 1 : 0];
+    return [MsgId.SET_TOUCH_AND_HOLD_NOISE_CONTROLS, [...side, ...side]];
+  },
+  adaptiveVolume: (on) => [MsgId.ADAPTIVE_EQ_VOLUME_CONTROL, [on ? 1 : 0]],
+  adaptiveEq: (on) => [MsgId.ADAPTIVE_EQ_CONTROL, [on ? 1 : 0]],
+  sirenDetect: (on) => [MsgId.UASC_SIREN_DETECT, [on ? 1 : 0]],
+  selfTest: () => [MsgId.SELF_TEST, []],
+  batteryCycles: () => [MsgId.SOC_BATTERY_CYCLE, []],
   seamless: (on) => [MsgId.SET_SEAMLESS_CONNECTION, [on ? 0 : 1]], // inverted on the wire
 };
 
@@ -351,3 +447,27 @@ export function parseSpatial(p) {
 }
 
 export const hex = (a) => Array.from(a, (b) => b.toString(16).padStart(2, '0')).join(' ');
+
+// ---------- Alternative (SMEP) channel: device name (SppAlternativeMessage.cs, RenamePageViewModel.cs) ----------
+const altProp = (type, data) => [type & 0xff, type >> 8, data.length, ...data];
+export const Alt = {
+  // frame payloads for MsgId.UNK_SPP_ALT
+  readProperty: (prop) => [AltId.READ_PROPERTY, prop & 0xff, prop >> 8],
+  writeName: (name) => {
+    const bytes = [...new TextEncoder().encode(name)];
+    const ts = Math.floor(Date.now() / 1000), t = [];
+    for (let i = 0; i < 8; i++) t.push(Number((BigInt(ts) >> BigInt(8 * i)) & 0xffn));
+    return [AltId.WRITE_PROPERTY, ...altProp(AltProp.CMD_PERSONALIZED_NAME_TIMESTAMP, [0, 0, ...t]),
+      ...altProp(AltProp.CMD_PERSONALIZED_NAME_VALUE, [0, 0, ...bytes])];
+  },
+};
+// Decode a READ_PROPERTY answer: payload after the inner id → {type, props: [{type, data}]}
+export function parseAltRead(p) {
+  const type = p[0] | (p[1] << 8), props = [];
+  for (let i = 2; i + 3 <= p.length;) {
+    const len = Math.min(p[i + 2], p.length - i - 3);
+    props.push({ type: p[i] | (p[i + 1] << 8), data: p.slice(i + 3, i + 3 + len) });
+    i += 3 + len;
+  }
+  return { type, props };
+}

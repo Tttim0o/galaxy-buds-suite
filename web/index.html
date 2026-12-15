@@ -128,6 +128,10 @@
   #histRange button { min-height:30px; padding:0 12px; font-size:13px; }
   .sub { padding-left:18px; }
   .sub.off { opacity:.5; }
+  #keyList dd { font:inherit; }
+  kbd { font:12px ui-monospace, SFMono-Regular, Menlo, monospace; border:1px solid var(--line2); border-bottom-width:2px; border-radius:5px; padding:1px 6px; background:var(--inset); color:var(--fg); }
+  #stResult .bad { color:var(--bad); } #stResult .good { color:var(--ok); }
+  .toast { position:fixed; left:50%; bottom:22px; transform:translateX(-50%); background:var(--fg); color:var(--bg); padding:8px 14px; border-radius:10px; font-size:13px; box-shadow:var(--shadow); z-index:10; }
   .sub .row { min-height:48px; }
   .ceq { display:grid; grid-template-columns:repeat(9, minmax(0,1fr)); gap:4px; margin-top:12px; padding:12px 8px 8px; border:1px solid var(--line2); border-radius:12px; }
   .ceq label { display:flex; flex-direction:column; align-items:center; gap:6px; font-size:12px; color:var(--mut); }
@@ -241,10 +245,28 @@
     <!-- Sound -->
     <div role="tabpanel" id="tab-sound" aria-labelledby="t-sound" class="needs-conn">
       <section>
+        <div class="sec-head"><h2>Profiles</h2><span class="muted small">Saved in this browser for this model</span></div>
+        <div class="btns">
+          <select id="profile" aria-label="Profile" style="flex:1 1 200px"></select>
+          <button class="primary" id="profApply">Apply</button>
+          <button id="profSave">Save current…</button>
+          <button id="profDelete">Delete</button>
+        </div>
+        <p class="muted small" id="profState" style="margin:8px 0 0"></p>
+      </section>
+      <section>
         <div class="sec-head"><h2>Equalizer</h2><span class="muted small">Applies to both earbuds</span></div>
         <div class="eq" id="eq"></div>
         <div class="ceq hidden" id="customEq"></div>
         <div class="ceq-foot hidden" id="customEqFoot"><span class="muted small">Gain in dB per band. The earbuds forget the curve when powered off; this page re-sends it when you reconnect.</span><button id="eqReset">Reset</button></div>
+        <div class="row" id="balanceRow" style="margin-top:8px">
+          <label class="txt" for="balance"><span>Left/right balance <b id="balanceVal"></b></span><span>Shift the sound towards one ear</span></label>
+          <input type="range" id="balance" min="0" max="32" step="1">
+        </div>
+        <label class="row" id="adaptiveEqRow">
+          <span class="txt"><span>Adaptive EQ</span><span>Optimize the sound automatically based on the fit of the earbuds</span></span>
+          <input type="checkbox" id="adaptiveEq">
+        </label>
       </section>
 
       <section>
@@ -253,6 +275,11 @@
           <label class="txt" for="ambient"><span>Ambient sound volume <b id="ambVal"></b></span><span>How much of your surroundings you hear</span></label>
           <input type="range" id="ambient" min="0" max="2" step="1">
         </div>
+        <label class="row" id="extraLoudRow">
+          <span class="txt"><span>Extra loud ambient sound</span><span>Adds a louder ambient level</span></span>
+          <input type="checkbox" id="extraLoud">
+        </label>
+
         <label class="row" id="ancLevelRow">
           <span class="txt"><span>Noise cancelling level: high</span><span>Stronger cancelling</span></span>
           <input type="checkbox" id="ancHigh">
@@ -276,6 +303,23 @@
           <span class="txt"><span>Detect conversations</span><span>Switch to ambient sound when you speak</span></span>
           <input type="checkbox" id="detectConv">
         </label>
+        <div class="row sub" id="detectDurRow">
+          <label class="txt" for="detectDur"><span>Return to the previous mode after</span><span>How long after you stop talking</span></label>
+          <select id="detectDur"><option value="0">5 seconds</option><option value="1">10 seconds</option><option value="2">15 seconds</option></select>
+        </div>
+        <label class="row" id="sidetoneRow">
+          <span class="txt"><span>Use ambient sound during calls</span><span>Hear your own voice more clearly while on the phone</span></span>
+          <input type="checkbox" id="sidetone">
+        </label>
+        <label class="row" id="adaptiveVolumeRow">
+          <span class="txt"><span>Adaptive volume</span><span>Adjust the media volume automatically based on your surroundings</span></span>
+          <input type="checkbox" id="adaptiveVolume">
+        </label>
+        <label class="row" id="sirenDetectRow">
+          <span class="txt"><span>Siren detection</span><span>Lower the media volume when a siren is detected nearby</span></span>
+          <input type="checkbox" id="sirenDetect">
+        </label>
+
         <label class="row">
           <span class="txt"><span>Pause when removed</span><span>Media pauses when you take an earbud out</span></span>
           <input type="checkbox" id="autoPause">
@@ -318,6 +362,10 @@
         <div class="row">
           <label class="txt" for="holdR"><span>Touch and hold, right</span></label>
           <select id="holdR"></select>
+        </div>
+        <div class="row" id="noiseCycleRow">
+          <label class="txt" for="noiseCycle"><span>Noise controls on touch and hold</span><span>Modes to switch between when touch and hold is set to noise controls</span></label>
+          <select id="noiseCycle"></select>
         </div>
       </section>
       <section id="fitBox">
@@ -401,6 +449,32 @@ event    <span id="sensorEvt">–</span></div>
         </dl>
       </section>
       <section>
+        <div class="sec-head"><h2>Battery health</h2><button id="healthRefresh" class="needs-conn-btn">Refresh</button></div>
+        <dl class="info">
+          <dt>Temperature</dt><dd id="hTemp">–</dd>
+          <dt id="hVoltT">Voltage</dt><dd id="hVolt">–</dd>
+          <dt id="hCurT">Current</dt><dd id="hCur">–</dd>
+          <dt>Charge cycles</dt><dd id="hCycles">–</dd>
+        </dl>
+        <p class="muted small" style="margin:8px 0 0">Left / right earbud, as the earbuds report them. Charge cycles appear only if the earbuds answer that request.</p>
+      </section>
+      <section>
+        <div class="sec-head"><h2>Self test</h2></div>
+        <div class="row">
+          <span class="txt"><span>Check the sensors, battery gauges and identifiers</span><span id="stState">Takes a few seconds.</span></span>
+          <button id="stRun" class="needs-conn-btn">Run self test</button>
+        </div>
+        <ul id="stResult" class="small" style="margin:6px 0 0; padding-left:18px"></ul>
+      </section>
+      <section id="renameBox">
+        <div class="sec-head"><h2>Device name</h2></div>
+        <div class="btns">
+          <input type="text" id="newName" placeholder="New name" style="flex:1 1 220px" aria-label="New name" maxlength="30">
+          <button class="primary" id="renameBtn">Rename</button>
+        </div>
+        <p class="muted small" id="renameState" style="margin:8px 0 0">Renaming uses a second Bluetooth channel: the page disconnects and the browser asks you to pick the earbuds once more. The new name shows up in Bluetooth settings after the earbuds reconnect.</p>
+      </section>
+      <section>
         <div class="sec-head"><h2>Battery history</h2><div class="seg" id="histRange" style="width:auto"><button data-value="1">24 hours</button><button data-value="7">7 days</button></div></div>
         <div class="legend" id="histLegend"><span><i style="background:var(--s1)"></i>Left</span><span><i style="background:var(--s2)"></i>Right</span><span><i style="background:var(--s3)"></i>Case</span></div>
         <div class="chart" id="histChart"></div>
@@ -420,6 +494,10 @@ event    <span id="sensorEvt">–</span></div>
           <span class="txt"><span>Desktop notification</span><span>Notify once when the level drops below the threshold</span></span>
           <input type="checkbox" id="lowNotify">
         </label>
+        <label class="row">
+          <span class="txt"><span>Notify about earbud placement</span><span>When an earbud is taken out of your ear or put back in the case</span></span>
+          <input type="checkbox" id="wearNotify">
+        </label>
       </section>
       <section>
         <div class="sec-head"><h2>Connection</h2></div>
@@ -427,6 +505,21 @@ event    <span id="sensorEvt">–</span></div>
           <span class="txt"><span>Reconnect automatically</span><span>When the page opens or the earbuds come back in range, connect to the earbuds you already allowed, without picking them again</span></span>
           <input type="checkbox" id="autoRe">
         </label>
+      </section>
+      <section>
+        <div class="sec-head"><h2>Keyboard shortcuts</h2></div>
+        <label class="row">
+          <span class="txt"><span>Use keyboard shortcuts</span><span>Work while this page is focused and you are not typing in a field</span></span>
+          <input type="checkbox" id="keysOn">
+        </label>
+        <dl class="info" id="keyList">
+          <dt><kbd>1</kbd> – <kbd>4</kbd></dt><dd>Off, ANC, Ambient, Adaptive</dd>
+          <dt><kbd>N</kbd></dt><dd>Next noise control mode</dd>
+          <dt><kbd>E</kbd></dt><dd>Next equalizer preset</dd>
+          <dt><kbd>F</kbd></dt><dd>Find my earbuds: start or stop</dd>
+          <dt><kbd>L</kbd></dt><dd>Lock or unlock touch controls</dd>
+          <dt><kbd>R</kbd></dt><dd>Refresh status</dd>
+        </dl>
       </section>
     </div>
 
@@ -516,5 +609,6 @@ event    <span id="sensorEvt">–</span></div>
 </script>
 <script type="module" src="app.js"></script>
 <script type="module" src="mouse.js"></script>
+<div class="toast" id="toast" role="status" hidden></div>
 </body>
 </html>

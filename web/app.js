@@ -1,5 +1,5 @@
 import { UUID, MODELS, MsgId, MsgName, Decoder, encode, parseStatus, Cmd, NOISE_MODE, EQ_PRESETS, hex,
-  FEATURE, AMBIENT_CUSTOM_MAX, EQ_BANDS, EQ_CUSTOM } from './protocol.js';
+  FEATURE, AMBIENT_CUSTOM_MAX, EQ_BANDS, EQ_CUSTOM, NOISE_CYCLES, Alt, AltProp, parseAltRead } from './protocol.js';
 import { recordBattery, setHistoryModel } from './history.js';
 
 const $ = (id) => document.getElementById(id);
@@ -13,6 +13,14 @@ let model = localStorage.getItem('budsModel') || 'Buds2Pro';
 for (const [k, m] of Object.entries(MODELS)) $('model').add(new Option(m.name, k, false, k === model));
 $('model').onchange = () => { model = $('model').value; localStorage.setItem('budsModel', model); buildModelUi(); setConnected(false); };
 const sup = (f) => FEATURE[f].has(model);
+// Simple on/off settings: [checkbox id, feature, command, status field]
+const TOGGLES = [
+  ['extraLoud', 'extraLoud', Cmd.extraLoud, 'extraLoud'],
+  ['sidetone', 'sidetone', Cmd.sidetone, 'sidetone'],
+  ['adaptiveVolume', 'adaptiveVolume', Cmd.adaptiveVolume, 'adaptiveVolume'],
+  ['adaptiveEq', 'adaptiveEq', Cmd.adaptiveEq, 'adaptiveEq'],
+  ['sirenDetect', 'sirenDetect', Cmd.sirenDetect, 'sirenDetect'],
+];
 
 if (!('serial' in navigator)) $('unsupported').classList.remove('hidden');
 
@@ -61,6 +69,18 @@ function buildModelUi() {
   $('gestureRows').classList.toggle('hidden', !adv);
   $('gestureRows').querySelectorAll('[data-calls]').forEach((r) => r.classList.toggle('hidden', m.lock !== 'advancedCalls'));
   $('lock').closest('.row').querySelector('.txt span + span').textContent = adv ? 'Turn off all touch gestures, or pick which ones work below' : 'Ignore taps on both earbuds';
+  for (const [id, f] of TOGGLES) $(id + 'Row').classList.toggle('hidden', !sup(f));
+  $('balanceRow').classList.toggle('hidden', !sup('stereoBalance'));
+  $('detectConv').closest('.row').classList.toggle('hidden', !sup('detectConversations'));
+  $('detectDurRow').classList.toggle('hidden', !sup('detectConversations'));
+  $('noiseCycleRow').classList.toggle('hidden', !sup('noiseCycle'));
+  $('noiseCycle').innerHTML = '';
+  $('noiseCycle').add(new Option('— unchanged —', ''));
+  for (const [label, mask] of NOISE_CYCLES) $('noiseCycle').add(new Option(label, mask));
+  $('hVoltT').classList.toggle('hidden', !sup('voltage')); $('hVolt').classList.toggle('hidden', !sup('voltage'));
+  $('hCurT').classList.toggle('hidden', !sup('current')); $('hCur').classList.toggle('hidden', !sup('current'));
+  $('renameBox').classList.toggle('hidden', !sup('rename'));
+  renderProfiles();
   setHistoryModel(model);
   for (const id of ['holdL', 'holdR']) {
     const s = $(id); s.innerHTML = '';
@@ -114,6 +134,13 @@ for (const id of ['ambCustomOn', 'ambCustL', 'ambCustR', 'ambTone']) {
   $(id).onchange = () => { showAmbCustom(ambCustom()); send(Cmd.ambientCustom(ambCustom())); };
 }
 showAmbCustom(ambCustom());
+for (const [id, , cmd] of TOGGLES) $(id).onchange = () => send(cmd($(id).checked));
+const balanceText = (v) => (v == 16 ? 'centre' : v < 16 ? `${Math.round(((16 - v) / 16) * 100)}% left` : `${Math.round(((v - 16) / 16) * 100)}% right`);
+$('balance').oninput = () => ($('balanceVal').textContent = balanceText($('balance').value));
+$('balance').onchange = () => send(Cmd.stereoBalance(Number($('balance').value)));
+$('balance').value = 16; $('balanceVal').textContent = balanceText(16);
+$('detectDur').onchange = () => send(Cmd.detectDuration(Number($('detectDur').value)));
+$('noiseCycle').onchange = () => { if ($('noiseCycle').value !== '') send(Cmd.noiseCycle(model, Number($('noiseCycle').value))); };
 // Fit test: start, wait for CHECK_THE_FIT_OF_EARBUDS_RESULT, then stop (as GalaxyBudsClient does)
 let fitTimer = null;
 const FIT = ['Bad fit, try another ear tip size', 'Good fit', 'Test failed'];
@@ -153,7 +180,7 @@ function setConnected(on) {
   $('connect').disabled = on; $('model').disabled = on;
   $('disconnect').disabled = !on; $('refresh').disabled = !on;
   $('connText').textContent = on ? 'Connected' : 'Not connected';
-  document.querySelectorAll('.needs-conn button, .needs-conn input, .needs-conn select, #rawSend').forEach((e) => (e.disabled = !on));
+  document.querySelectorAll('.needs-conn button, .needs-conn input, .needs-conn select, #rawSend, .needs-conn-btn').forEach((e) => (e.disabled = !on));
   bus.dispatchEvent(new CustomEvent('conn', { detail: on }));
 }
 setConnected(false);
@@ -196,6 +223,7 @@ async function openPort(p, auto = false) {
   await send(Cmd.managerInfo());
   await send(Cmd.requestAll());
   await send(Cmd.requestSerial());
+  await send(Cmd.batteryCycles());
 }
 
 // Auto-reconnect: ports the user already allowed are returned by getPorts() without a picker
@@ -276,7 +304,7 @@ function renderBattery() {
 function resetDeviceInfo() {
   for (const o of [bat, place, chg, warned]) for (const k in o) delete o[k];
   renderBattery();
-  for (const id of ['fwVer', 'hwVer', 'touchVer', 'protoRev', 'serialL', 'serialR']) $(id).textContent = '–';
+  for (const id of ['fwVer', 'hwVer', 'touchVer', 'protoRev', 'serialL', 'serialR', 'hTemp', 'hVolt', 'hCur', 'hCycles']) $(id).textContent = '–';
 }
 bus.addEventListener('conn', (e) => { if (!e.detail) { resetDeviceInfo(); if (fitTimer) fitDone('The earbuds disconnected during the test.'); } });
 
@@ -292,12 +320,26 @@ function handle(msg) {
   try { s = parseStatus(model, id, payload); } catch { return; }
   if ('batteryL' in s) Object.assign(bat, { L: s.batteryL, R: s.batteryR });
   if ('batteryCase' in s) bat.C = s.batteryCase;
-  if ('placementL' in s) Object.assign(place, { L: s.placementL, R: s.placementR });
+  if ('placementL' in s) { notifyPlacement(s); Object.assign(place, { L: s.placementL, R: s.placementR }); }
   if ('chargingL' in s) Object.assign(chg, { L: s.chargingL, R: s.chargingR, C: s.chargingCase });
   if ('batteryL' in s || 'batteryCase' in s || 'placementL' in s || 'chargingL' in s) renderBattery();
   if ('fwVersion' in s) { $('fwVer').textContent = s.fwVersion || '–'; $('hwVer').textContent = s.hwVersion || '–'; $('touchVer').textContent = s.touchVersion || '–'; }
   if ('serialL' in s) { $('serialL').textContent = s.serialL || '–'; $('serialR').textContent = s.serialR || '–'; }
   if (id === MsgId.EXTENDED_STATUS_UPDATED) $('protoRev').textContent = s.revision;
+  // Buds2 Pro sometimes reports all sensors as 0: ignore those like GalaxyBudsClient does
+  if ('tempL' in s && (s.tempL > 0 || s.tempR > 0)) {
+    const lr = (a, b, f) => `${f(a)} / ${f(b)}`;
+    $('hTemp').textContent = lr(s.tempL, s.tempR, (v) => `${v.toFixed(1)} °C`);
+    $('hVolt').textContent = lr(s.voltL, s.voltR, (v) => `${v.toFixed(2)} V`);
+    $('hCur').textContent = lr(s.currentL, s.currentR, (v) => `${v.toFixed(1)} mA`);
+  }
+  if ('cyclesL' in s) $('hCycles').textContent = `${s.cyclesL} / ${s.cyclesR}`;
+  if ('selfTest' in s) showSelfTest(s.selfTest);
+  for (const [id, , , key] of TOGGLES) if (key in s) $(id).checked = s[key];
+  if ('stereoBalance' in s && s.stereoBalance <= 32) { $('balance').value = s.stereoBalance; $('balanceVal').textContent = balanceText(s.stereoBalance); }
+  if ('detectConversations' in s) $('detectConv').checked = s.detectConversations;
+  if ('detectDuration' in s) $('detectDur').value = s.detectDuration;
+  if ('noiseCycle' in s && sup('noiseCycle')) $('noiseCycle').value = NOISE_CYCLES.some(([, m]) => m === s.noiseCycle) ? s.noiseCycle : '';
   if ('noiseMode' in s) markSel($('noise'), s.noiseMode);
   if ('ambient' in s) markSel($('noise'), s.ambient ? 2 : 0);
   if ('ambientVolume' in s) { $('ambient').value = s.ambientVolume; $('ambVal').textContent = s.ambientVolume; }
@@ -328,5 +370,173 @@ function handle(msg) {
   if ('deviceColor' in s) document.dispatchEvent(new CustomEvent('budscolor', { detail: s.deviceColor })); // index.html swaps the images
   if (id === MsgId.EXTENDED_STATUS_UPDATED) log(`Status: rev ${s.revision}, mode ${NOISE_MODE[s.noiseMode] ?? '-'}, EQ ${EQ_PRESETS[s.eq] ?? s.eq}`);
 }
+
+// ---------- placement notifications ----------
+$('wearNotify').checked = localStorage.getItem('budsWearNotify') === '1';
+$('wearNotify').onchange = async () => {
+  if ($('wearNotify').checked && 'Notification' in window && Notification.permission !== 'granted')
+    $('wearNotify').checked = (await Notification.requestPermission()) === 'granted';
+  localStorage.setItem('budsWearNotify', $('wearNotify').checked ? '1' : '0');
+};
+function notifyPlacement(s) {
+  if (!$('wearNotify').checked || !('Notification' in window) || Notification.permission !== 'granted') return;
+  for (const k of ['L', 'R']) {
+    const before = place[k], now = s['placement' + k];
+    if (!before || before === now) continue; // first report after connecting is not a change
+    const side = k === 'L' ? 'Left' : 'Right';
+    if (before === 'Wearing' && now !== 'Wearing') new Notification(`${side} earbud taken out`, { body: now === 'In case' ? 'It is back in the case.' : 'It is no longer in your ear.', tag: 'buds-wear-' + k });
+    else if (now === 'In case') new Notification(`${side} earbud put in the case`, { tag: 'buds-wear-' + k });
+  }
+}
+
+// ---------- battery health and self test ----------
+$('healthRefresh').onclick = async () => { await send(Cmd.requestAll()); await send(Cmd.batteryCycles()); };
+let stTimer = null;
+$('stRun').onclick = async () => {
+  $('stResult').innerHTML = ''; $('stState').textContent = 'Running…';
+  await send(Cmd.selfTest());
+  clearTimeout(stTimer);
+  stTimer = setTimeout(() => ($('stState').textContent = 'No answer from the earbuds. Try again.'), 15000);
+};
+function showSelfTest(checks) {
+  clearTimeout(stTimer);
+  const failed = checks.filter(([, ok]) => !ok);
+  $('stState').textContent = failed.length ? `${failed.length} of ${checks.length} checks failed` : `All ${checks.length} checks passed`;
+  $('stResult').innerHTML = failed.length
+    ? failed.map(([n]) => `<li class="bad">${n}: failed</li>`).join('')
+    : '<li class="good">Hardware, sensors, battery gauges and identifiers are fine</li>';
+}
+
+// ---------- profiles ----------
+// function declarations: buildModelUi() calls renderProfiles() before this part of the module runs
+function profKey() { return 'budsProfiles:' + model; }
+function loadProfiles() { try { return JSON.parse(localStorage.getItem(profKey())) || {}; } catch { return {}; } }
+const selVal = (id) => { const b = $(id).querySelector('button.sel'); return b ? Number(b.dataset.value) : null; };
+// What a profile stores: [key, read from the page, apply (set the page and send), shown for this model]
+const PROFILE_FIELDS = [
+  ['noise', () => selVal('noise'), (v) => { markSel($('noise'), v); return send(Cmd.noiseMode(model, v)); }, () => true],
+  ['eq', () => selVal('eq'), async (v) => {
+    markSel($('eq'), v); showCustomEq(v === EQ_CUSTOM);
+    return v === EQ_CUSTOM ? sendCustomEq() : send(Cmd.equalizer(model, v));
+  }, () => true],
+  ['eqBands', () => (sup('customEq') ? eqBands() : null), (v) => { localStorage.setItem(eqKey(), JSON.stringify(v)); buildCustomEq(); }, () => sup('customEq')],
+  ['ambient', () => Number($('ambient').value), (v) => { $('ambient').value = v; $('ambVal').textContent = v; return send(Cmd.ambientVolume(v)); }, () => !!MODELS[model].ambientMax],
+  ['ambientCustom', () => ambCustom(), (v) => {
+    $('ambCustomOn').checked = v.on; $('ambCustL').value = v.l; $('ambCustR').value = v.r; $('ambTone').value = v.tone; showAmbCustom(v);
+    return send(Cmd.ambientCustom(v));
+  }, () => sup('ambientCustom')],
+  ['balance', () => Number($('balance').value), (v) => { $('balance').value = v; $('balanceVal').textContent = balanceText(v); return send(Cmd.stereoBalance(v)); }, () => sup('stereoBalance')],
+  ['ancHigh', () => $('ancHigh').checked, (v) => { $('ancHigh').checked = v; return send(Cmd.ancLevelHigh(v)); }, () => sup('ancLevel')],
+  ['detectConv', () => $('detectConv').checked, (v) => { $('detectConv').checked = v; return send(Cmd.detectConversations(v)); }, () => sup('detectConversations')],
+  ['gameMode', () => $('gameMode').checked, (v) => { $('gameMode').checked = v; return send(Cmd.gameMode(v)); }, () => sup('gameMode')],
+  ...TOGGLES.map(([id, f, cmd]) => [id, () => $(id).checked, (v) => { $(id).checked = v; return send(cmd(v)); }, () => sup(f)]),
+];
+function renderProfiles(selected) {
+  const names = Object.keys(loadProfiles()).sort((a, b) => a.localeCompare(b));
+  $('profile').innerHTML = '';
+  if (!names.length) $('profile').add(new Option('No profiles yet', ''));
+  for (const n of names) $('profile').add(new Option(n, n, false, n === selected));
+  $('profApply').disabled = $('profDelete').disabled = !names.length || !writer;
+  $('profSave').disabled = !writer;
+}
+bus.addEventListener('conn', () => renderProfiles($('profile').value));
+$('profSave').onclick = () => {
+  const name = prompt('Profile name (for example Work or Running):', $('profile').value || '')?.trim();
+  if (!name) return;
+  const all = loadProfiles(), prof = {};
+  for (const [k, read, , shown] of PROFILE_FIELDS) if (shown()) { const v = read(); if (v != null) prof[k] = v; }
+  all[name] = prof;
+  localStorage.setItem(profKey(), JSON.stringify(all));
+  renderProfiles(name);
+  $('profState').textContent = `Saved “${name}”.`;
+};
+$('profApply').onclick = async () => {
+  const name = $('profile').value, prof = loadProfiles()[name];
+  if (!prof) return;
+  for (const [k, , apply, shown] of PROFILE_FIELDS) if (k in prof && shown()) await apply(prof[k]);
+  $('profState').textContent = `Applied “${name}”.`;
+};
+$('profDelete').onclick = () => {
+  const name = $('profile').value, all = loadProfiles();
+  if (!(name in all) || !confirm(`Delete the profile “${name}”?`)) return;
+  delete all[name];
+  localStorage.setItem(profKey(), JSON.stringify(all));
+  renderProfiles();
+  $('profState').textContent = `Deleted “${name}”.`;
+};
+
+// ---------- keyboard shortcuts ----------
+$('keysOn').checked = localStorage.getItem('budsKeys') !== '0';
+$('keysOn').onchange = () => localStorage.setItem('budsKeys', $('keysOn').checked ? '1' : '0');
+let toastTimer = null;
+function toast(text) { $('toast').textContent = text; $('toast').hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => ($('toast').hidden = true), 1600); }
+let finding = false;
+$('findStart').addEventListener('click', () => (finding = true));
+$('findStop').addEventListener('click', () => (finding = false));
+document.addEventListener('keydown', (e) => {
+  if (!$('keysOn').checked || !writer || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+  if (e.target.closest('input, select, textarea, [contenteditable]')) return;
+  const key = e.key.toLowerCase();
+  const seg = (id, pick) => {
+    const btns = [...$(id).querySelectorAll('button')];
+    const b = pick(btns);
+    if (b) { b.click(); toast(`${id === 'noise' ? 'Noise control' : 'Equalizer'}: ${b.textContent}`); }
+  };
+  const next = (btns) => btns[(btns.findIndex((b) => b.classList.contains('sel')) + 1) % btns.length];
+  if ('1234'.includes(key)) seg('noise', (btns) => btns.find((b) => b.dataset.value == { 1: 0, 2: 1, 3: 2, 4: 3 }[key]));
+  else if (key === 'n') seg('noise', next);
+  else if (key === 'e') seg('eq', next);
+  else if (key === 'f') { (finding ? $('findStop') : $('findStart')).click(); toast(finding ? 'Find my earbuds: beeping' : 'Find my earbuds: stopped'); }
+  else if (key === 'l' && MODELS[model].lock) { $('lock').checked = !$('lock').checked; $('lock').dispatchEvent(new Event('change')); toast($('lock').checked ? 'Touch controls locked' : 'Touch controls unlocked'); }
+  else if (key === 'r') { $('refresh').click(); toast('Refreshing status'); }
+  else return;
+  e.preventDefault();
+});
+
+// ---------- rename over the alternative channel ----------
+$('renameBtn').onclick = async () => {
+  const name = $('newName').value.trim();
+  const say = (t) => ($('renameState').textContent = t);
+  if (!name) return say('Type a new name first.');
+  if (writer) { manualDisconnect = true; await disconnect(); }
+  let alt;
+  try {
+    alt = await navigator.serial.requestPort({ allowedBluetoothServiceClassIds: [UUID.SmepSpp], filters: [{ bluetoothServiceClassId: UUID.SmepSpp }] });
+    await alt.open({ baudRate: 115200 });
+  } catch (e) { return say(`Could not open the rename channel: ${e.message}`); }
+  const w = alt.writable.getWriter(), r = alt.readable.getReader(), dec = new Decoder(model, true);
+  const props = {};
+  const sendAlt = (payload) => w.write(encode(model, MsgId.UNK_SPP_ALT, payload, false, true));
+  const reading = (async () => {
+    try {
+      for (;;) {
+        const { value, done } = await r.read();
+        if (done) break;
+        for (const m of dec.feed(value)) {
+          log(`← alt [${hex(m.payload.slice(0, 32))}]`);
+          if (m.id === MsgId.UNK_SPP_ALT && m.payload[0] === 68) for (const pr of parseAltRead(m.payload.slice(1)).props) props[pr.type] = pr.data;
+        }
+      }
+    } catch {}
+  })();
+  try {
+    say('Reading the current name…');
+    await sendAlt(Alt.readProperty(AltProp.SUPPORTED_FEATURES));
+    await sendAlt(Alt.readProperty(AltProp.ALL_CURRENT_STATES));
+    await new Promise((res) => setTimeout(res, 2500));
+    const limit = props[AltProp.FEATURE_CHANGE_DEVICE_NAME]?.[0];
+    const current = props[AltProp.STATE_CURRENT_NAME] ? new TextDecoder().decode(Uint8Array.from(props[AltProp.STATE_CURRENT_NAME])) : null;
+    if (limit && new TextEncoder().encode(name).length >= limit) { say(`The name is too long: at most ${limit - 1} bytes.`); return; }
+    await sendAlt(Alt.writeName(name));
+    await new Promise((res) => setTimeout(res, 1000));
+    say(`Renamed${current ? ` from “${current}”` : ''} to “${name}”. Reconnect to use the earbuds here again; Bluetooth settings may show the new name only after the earbuds reconnect.`);
+  } catch (e) {
+    say(`Rename failed: ${e.message}`);
+  } finally {
+    try { await r.cancel(); } catch {}
+    await reading;
+    try { r.releaseLock(); w.releaseLock(); await alt.close(); } catch {}
+  }
+};
 
 navigator.serial?.addEventListener('disconnect', (e) => { if (e.target === port) disconnect(); });

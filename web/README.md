@@ -51,10 +51,32 @@ Which options appear depends on the model picked, following GalaxyBudsClient's d
 | Double-tap earbud edge (volume) | `OUTSIDE_DOUBLE_TAP` | Buds+, Buds Pro, Buds2 to Buds3 FE, Buds4 |
 | Per-gesture touch lock | `LOCK_TOUCHPAD` | Buds2 to Buds3 FE |
 | Earbud fit test | `CHECK_THE_FIT_OF_EARBUDS` | Buds2 onward |
+| Left/right balance | `SET_HEARING_ENHANCEMENTS` (0–32, 16 = centre) | Buds Live, Buds Pro, Buds2 onward |
+| Extra loud ambient sound | `EXTRA_HIGH_AMBIENT` | Buds+, Buds2 Pro, Buds3 Pro |
+| Use ambient sound during calls | `SET_SIDETONE` | Buds+, Buds Pro, Buds2 onward |
+| Detect conversations, and how long until the previous mode returns | `SET_DETECT_CONVERSATIONS`, `SET_DETECT_CONVERSATIONS_DURATION` | Buds Pro, Buds2 Pro, Buds3 Pro, Buds4 Pro |
+| Noise controls on touch and hold | `SET_TOUCH_AND_HOLD_NOISE_CONTROLS` | Buds Pro, Buds2 onward |
+| Adaptive EQ, adaptive volume, siren detection | `ADAPTIVE_EQ_CONTROL`, `ADAPTIVE_EQ_VOLUME_CONTROL`, `UASC_SIREN_DETECT` | Buds4, Buds4 Pro |
+| Device name | `WRITE_PROPERTY` on the alternative (SMEP) channel | Buds2 onward |
 
 The custom equalizer curve is saved in the browser per model and sent again after reconnecting, because the
 earbuds forget it when powered off. Game mode only has an effect with Samsung's Seamless codec, so on a Samsung
 phone rather than a PC. Some older firmware revisions do not report these settings; the controls still send them.
+
+**Profiles** (Sound tab) save the noise control mode, equalizer (custom curve included), ambient settings,
+balance and the on/off options under a name, per model, in this browser. Apply sends them all to the earbuds.
+
+**Battery health** (About tab) shows temperature for each earbud, plus voltage on the Buds, Buds+, Buds Live and
+Buds Pro and current on the Buds, read from `DEBUG_GET_ALL_DATA`. Charge cycles come from `SOC_BATTERY_CYCLE`, which
+GalaxyBudsClient can decode but never requests, so they appear only if the earbuds answer. **Self test** runs the
+earbuds' own check of sensors, battery gauges and identifiers and lists what failed.
+
+**Device name** opens the alternative channel (service `f8620674-…`, frames `0xFC … 0xCC`) the way GalaxyBudsClient
+does: the main connection is closed first and the browser asks to pick the earbuds again.
+
+**Notify about earbud placement** (About tab) sends a desktop notification when an earbud is taken out of your ear or
+put in the case. **Keyboard shortcuts** work while the page is focused and no field has focus: `1`–`4` noise mode,
+`N` next noise mode, `E` next equalizer preset, `F` find my earbuds, `L` touch lock, `R` refresh.
 
 **Battery history** (About tab) records the levels while the page is connected, in this browser only, for up to
 7 days per model: a sample when a level changes and at least every 10 minutes. Hover the chart for values or open
