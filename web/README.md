@@ -83,6 +83,19 @@ reconnect. The marker lives in the earbuds' RAM, so it survives a disconnect but
 **Unlock on every connection** to apply it each time this page connects. `MULTIPOINT_INFO`, when the earbuds send it,
 shows whether one or two devices are connected.
 
+**SmartThings Find** (About tab, Buds+ and later except the 2019 Buds) shows per earbud whether it is linked to a
+Samsung account, read with `GET_FMM_CONFIG` (173). The keys and token are never shown on the page.
+- **Delete SmartThings Find data** writes `SET_FMM_CONFIG` (172) with every field blank (`0xFF`) for both earbuds, as
+  GalaxyBudsClient does. The earbuds can no longer be located until a Samsung phone links them again.
+- **Back up to a file** saves the raw configuration as JSON. It contains the secret key, token and IV, so anyone with
+  the file can locate the earbuds: keep it private.
+- **Restore from a file** writes a backup back, only to the same earbuds: the model and both serial numbers must match
+  what the earbuds report, otherwise the page refuses.
+- **Moving to another account** cannot be done from here, because the keys are created by Samsung's servers when a
+  phone signed in to the account registers the earbuds. Delete the data here, remove the earbuds at
+  smartthingsfind.samsung.com under the old account, then set them up on a Samsung phone signed in to the new account
+  and turn on SmartThings Find in Galaxy Wearable.
+
 **Notify about earbud placement** (About tab) sends a desktop notification when an earbud is taken out of your ear or
 put in the case. **Keyboard shortcuts** work while the page is focused and no field has focus: `1`–`4` noise mode,
 `N` next noise mode, `E` next equalizer preset, `F` find my earbuds, `L` touch lock, `R` refresh.

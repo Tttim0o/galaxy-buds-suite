@@ -519,6 +519,21 @@ event    <span id="sensorEvt">–</span></div>
         </div>
         <p class="muted small" id="mpInfo" style="margin:8px 0 0"></p>
       </section>
+      <section id="stfBox">
+        <div class="sec-head"><h2>SmartThings Find</h2><button id="stfRefresh" class="needs-conn-btn">Refresh</button></div>
+        <dl class="info">
+          <dt>Left earbud</dt><dd id="stfL">–</dd>
+          <dt>Right earbud</dt><dd id="stfR">–</dd>
+        </dl>
+        <div class="btns" style="margin-top:10px">
+          <button id="stfBackup" class="needs-conn-btn">Back up to a file</button>
+          <button id="stfRestore" class="needs-conn-btn">Restore from a file…</button>
+          <button id="stfDelete" class="needs-conn-btn danger">Delete SmartThings Find data</button>
+          <input type="file" id="stfFile" accept="application/json,.json" hidden>
+        </div>
+        <p class="muted small" id="stfState" style="margin:8px 0 0"></p>
+        <p class="muted small" style="margin:8px 0 0">To move the earbuds to another Samsung account: back up, delete the data here, remove the earbuds at smartthingsfind.samsung.com under the old account, then connect them to a Samsung phone signed in to the new account and turn on SmartThings Find in the Galaxy Wearable app. Samsung's servers create the new keys; they cannot be made here. A backup restores only these same earbuds, and the file contains the keys that locate them, so keep it private.</p>
+      </section>
       <section>
         <div class="sec-head"><h2>Keyboard shortcuts</h2></div>
         <label class="row">

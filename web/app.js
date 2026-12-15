@@ -81,6 +81,7 @@ function buildModelUi() {
   $('hCurT').classList.toggle('hidden', !sup('current')); $('hCur').classList.toggle('hidden', !sup('current'));
   $('renameBox').classList.toggle('hidden', !sup('rename'));
   $('mpBox').classList.toggle('hidden', !sup('rename'));
+  $('stfBox').classList.toggle('hidden', !sup('smartThingsFind'));
   renderProfiles();
   setHistoryModel(model);
   for (const id of ['holdL', 'holdR']) {
@@ -226,6 +227,7 @@ async function openPort(p, auto = false, restoring = false) {
   await send(Cmd.requestAll());
   await send(Cmd.requestSerial());
   await send(Cmd.batteryCycles());
+  if (sup('smartThingsFind')) await send(Cmd.getFmmConfig());
   // re-apply the multipoint unlock on every connection (the earbuds lose it in the case), but not after our own restore
   if (!restoring && $('mpAuto').checked && sup('rename')) setTimeout(() => { if (writer === w0) unlockMultipoint(false); }, 3000);
 }
@@ -308,7 +310,8 @@ function renderBattery() {
 function resetDeviceInfo() {
   for (const o of [bat, place, chg, warned]) for (const k in o) delete o[k];
   renderBattery();
-  for (const id of ['fwVer', 'hwVer', 'touchVer', 'protoRev', 'serialL', 'serialR', 'hTemp', 'hVolt', 'hCur', 'hCycles']) $(id).textContent = '–';
+  for (const id of ['fwVer', 'hwVer', 'touchVer', 'protoRev', 'serialL', 'serialR', 'hTemp', 'hVolt', 'hCur', 'hCycles', 'stfL', 'stfR']) $(id).textContent = '–';
+  fmm = null;
 }
 bus.addEventListener('conn', (e) => { if (!e.detail) { resetDeviceInfo(); if (fitTimer) fitDone('The earbuds disconnected during the test.'); } });
 
@@ -339,6 +342,8 @@ function handle(msg) {
   }
   if ('cyclesL' in s) $('hCycles').textContent = `${s.cyclesL} / ${s.cyclesR}`;
   if ('selfTest' in s) showSelfTest(s.selfTest);
+  if ('fmm' in s) showFmm(s.fmm);
+  if ('fmmWriteResult' in s && fmmPending) fmmWritten(s.fmmWriteResult);
   if ('multipoint' in s) {
     const mp = s.multipoint;
     $('mpInfo').textContent = !mp.supported ? 'The earbuds report no multipoint support.'
@@ -597,5 +602,69 @@ async function unlockMultipoint(interactive) {
   else say(`Sent at ${time}, but the earbuds did not confirm it. Connect your phone to check whether both stay connected.`);
 }
 $('mpNow').onclick = () => unlockMultipoint(true);
+
+// ---------- SmartThings Find: status, backup, delete, restore ----------
+let fmm = null, fmmPending = null;
+const stfSay = (t) => ($('stfState').textContent = t);
+function showFmm(cfg) {
+  fmm = cfg;
+  const text = (side, k) => {
+    if (!side) return place[k] === 'Disconnected' ? 'Not connected' : 'No answer';
+    if (!side.linked) return 'Not linked';
+    return `Linked${side.lostMode === 1 ? ', lost mode on' : ''}${side.e2e === 1 ? ', end-to-end encrypted' : ''}`;
+  };
+  $('stfL').textContent = text(cfg.left, 'L'); $('stfR').textContent = text(cfg.right, 'R');
+}
+$('stfRefresh').onclick = () => send(Cmd.getFmmConfig());
+const toHex = (a) => (a ? a.map((b) => b.toString(16).padStart(2, '0')).join('') : null);
+const fromHex = (h) => (h ? h.match(/../g).map((x) => parseInt(x, 16)) : null);
+const BYTE_FIELDS = ['secretKey', 'token', 'iv', 'lostPrefix', 'lostLink'];
+$('stfBackup').onclick = () => {
+  if (!fmm || (!fmm.left?.linked && !fmm.right?.linked)) return stfSay('Nothing to back up: the earbuds are not linked to SmartThings Find (or the status has not loaded yet; press Refresh).');
+  const side = (d) => d && Object.fromEntries(Object.entries(d).map(([k, v]) => [k, BYTE_FIELDS.includes(k) ? toHex(v) : v]));
+  const file = { kind: 'galaxy-buds-smartthings-find-backup', version: 1, model, revision: fmm.revision, created: new Date().toISOString(), left: side(fmm.left), right: side(fmm.right) };
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(file, null, 2)], { type: 'application/json' }));
+  a.download = `smartthings-find-${model}-${new Date().toISOString().slice(0, 10)}.json`;
+  a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  stfSay('Backup saved. It contains the keys that locate these earbuds: keep it private.');
+};
+function writeFmm(sides, what) {
+  if (!fmm) return stfSay('Load the status first (Refresh).');
+  fmmPending = what;
+  clearTimeout(writeFmm.t);
+  writeFmm.t = setTimeout(() => { if (fmmPending) { fmmPending = null; stfSay(`No answer from the earbuds after ${what}. Press Refresh to check.`); } }, 8000);
+  send(Cmd.setFmmConfig(fmm.revision, sides));
+  stfSay('Writing…');
+}
+function fmmWritten(code) {
+  const what = fmmPending; fmmPending = null; clearTimeout(writeFmm.t);
+  stfSay(code === 0 ? `Done: ${what} succeeded.` : `The earbuds rejected ${what} (code ${code}).`);
+  send(Cmd.getFmmConfig());
+}
+$('stfDelete').onclick = () => {
+  if (!fmm) return stfSay('Load the status first (Refresh).');
+  if (!confirm('Delete the SmartThings Find data from both earbuds?\n\nThey can no longer be located until a Samsung phone links them again. Back up first if you may want to restore them.')) return;
+  writeFmm({ left: null, right: null }, 'deleting the data');
+};
+$('stfRestore').onclick = () => { $('stfFile').value = ''; $('stfFile').click(); };
+$('stfFile').onchange = async () => {
+  const f = $('stfFile').files[0]; if (!f) return;
+  let b;
+  try { b = JSON.parse(await f.text()); } catch { return stfSay('That file is not a backup from this page.'); }
+  if (b?.kind !== 'galaxy-buds-smartthings-find-backup') return stfSay('That file is not a backup from this page.');
+  if (b.model !== model) return stfSay(`The backup is for ${MODELS[b.model]?.name ?? b.model}, not ${MODELS[model].name}.`);
+  if (!fmm) return stfSay('Load the status first (Refresh).');
+  // only the same earbuds: compare serial numbers from the backup with what these earbuds report
+  const current = { left: fmm.left?.sn || $('serialL').textContent, right: fmm.right?.sn || $('serialR').textContent };
+  for (const k of ['left', 'right']) {
+    if (b[k] && b[k].sn && current[k] && current[k] !== '–' && b[k].sn !== current[k])
+      return stfSay(`The backup belongs to other earbuds (${k} serial ${b[k].sn}, these are ${current[k]}). Restoring is only allowed to the same earbuds.`);
+    if (b[k] && (!current[k] || current[k] === '–')) return stfSay(`Cannot confirm the ${k} earbud's serial number: take both earbuds out of the case, press Refresh and try again.`);
+  }
+  const side = (d) => d && Object.fromEntries(Object.entries(d).map(([k, v]) => [k, BYTE_FIELDS.includes(k) ? fromHex(v) : v]));
+  if (!confirm(`Write the SmartThings Find data from the backup of ${b.created?.slice(0, 10) ?? 'an unknown date'} to these earbuds?`)) return;
+  writeFmm({ left: side(b.left), right: side(b.right), updateLeft: !!b.left, updateRight: !!b.right }, 'restoring the backup');
+};
 
 navigator.serial?.addEventListener('disconnect', (e) => { if (e.target === port) disconnect(); });

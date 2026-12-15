@@ -58,6 +58,8 @@ export const MsgId = {
   SOC_BATTERY_CYCLE: 206,
   UNK_SPP_ALT: 1, // wrapper for the alternative (SMEP) channel
   MULTIPOINT_INFO: 118,
+  SET_FMM_CONFIG: 172,
+  GET_FMM_CONFIG: 173,
 };
 // Inner ids of the alternative channel
 export const AltId = { WRITE_PROPERTY: 67, READ_PROPERTY: 68, NOTIFY_PROPERTY: 69 };
@@ -107,6 +109,7 @@ export const FEATURE = {
   voltage: has('Buds', 'BudsPlus', 'BudsLive', 'BudsPro'), // the newer models report no usable voltage
   current: has('Buds'),
   rename: has(...POST_BUDS2),
+  smartThingsFind: has('BudsPlus', 'BudsLive', 'BudsPro', ...POST_BUDS2),
 };
 // Touch and hold noise control cycles: [label, bitmask Ambient=1, Adaptive=2, Off=4, ANC=8]
 export const NOISE_CYCLES = [['ANC ↔ Off', 12], ['Ambient ↔ Off', 5], ['ANC ↔ Ambient', 9]];
@@ -355,6 +358,10 @@ export function parseStatus(modelKey, id, p) {
     // two big-endian int64 values (left, right) in 1/10000 cycles
     const be = (o) => p.slice(o, o + 8).reduce((a, b) => a * 256 + b, 0);
     s.cyclesL = Math.floor(be(0) / 10000); s.cyclesR = Math.floor(be(8) / 10000);
+  } else if (id === MsgId.GET_FMM_CONFIG && p.length >= 2) {
+    s.fmm = parseFmmConfig(p);
+  } else if (id === MsgId.SET_FMM_CONFIG) {
+    s.fmmWriteResult = p.length ? p[0] : 0xff; // 0 = written
   } else if (id === MsgId.MULTIPOINT_INFO && p.length >= 5) {
     // MultipointInfoDecoder: revision, supported, state (1 = one device), audio focus (1 = background), streaming mask
     s.multipoint = { supported: p[1] === 1, devices: p[2] === 1 ? 1 : 2, background: p[3] === 1, streaming: p[4] };
@@ -421,6 +428,9 @@ export const Cmd = {
   sirenDetect: (on) => [MsgId.UASC_SIREN_DETECT, [on ? 1 : 0]],
   selfTest: () => [MsgId.SELF_TEST, []],
   batteryCycles: () => [MsgId.SOC_BATTERY_CYCLE, []],
+  getFmmConfig: () => [MsgId.GET_FMM_CONFIG, []],
+  // sides: {left, right}, each a parsed side from parseFmmConfig or null to clear it
+  setFmmConfig: (revision, sides) => [MsgId.SET_FMM_CONFIG, encodeFmmConfig(revision, sides)],
   seamless: (on) => [MsgId.SET_SEAMLESS_CONNECTION, [on ? 0 : 1]], // inverted on the wire
 };
 
@@ -482,4 +492,65 @@ export function parseAltRead(p) {
 // asVer from a NOTIFY_PROPERTY state frame (payload after the inner id starts with 02 05 4C 0B), else null
 export function parseAsVer(p) {
   return p.length >= 10 && p[0] === 0x02 && p[1] === 0x05 && p[2] === 0x4c && p[3] === 0x0b ? p[6] : null;
+}
+
+// ---------- SmartThings Find (GetFmmConfigDecoder.cs / SetFmmConfigEncoder.cs) ----------
+// Per earbud: finding support, end-to-end flag, 16-byte secret key, maxN (int32), region, token, IV, serial number and,
+// from revision 4, lost mode. From revision 3 the key and IV are stored XORed with 0xFD. Raw bytes are kept as arrays
+// so that a backup writes back exactly what was read.
+const xorFd = (a) => a.map((b) => b ^ 0xfd);
+const isBlank = (a) => !a || a.every((b) => b === 0xff) || a.every((b) => b === 0);
+function parseFmmSide(p, o, rev) {
+  const take = (n) => { const a = Array.from(p.slice(o, o + n)); if (a.length < n) throw new RangeError('short'); o += n; return a; };
+  const side = {};
+  side.findingSupport = take(1)[0];
+  side.e2e = take(1)[0];
+  side.secretKey = rev < 3 ? take(16) : xorFd(take(16));
+  const m = take(4); side.maxN = (m[0] | (m[1] << 8) | (m[2] << 16) | (m[3] << 24)) >>> 0;
+  side.region = take(1)[0];
+  side.tokenLen = take(1)[0];
+  side.token = take(rev < 2 ? 26 : 31);
+  if (rev >= 2) side.iv = rev < 3 ? take(16) : xorFd(take(16));
+  side.sn = String.fromCharCode(...take(11).filter((b) => b >= 32 && b < 127)).trim();
+  if (rev > 3) {
+    side.lostMode = take(1)[0];
+    side.lostPrefixLen = take(1)[0]; side.lostPrefix = take(42);
+    side.lostLinkLen = take(1)[0]; side.lostLink = take(120);
+  }
+  side.linked = !isBlank(side.secretKey) || !isBlank(side.token.slice(0, Math.min(side.tokenLen, side.token.length))) || (side.iv && !isBlank(side.iv));
+  return [side, o];
+}
+export function parseFmmConfig(p) {
+  const rev = p[0], conn = p[1], out = { revision: rev, left: null, right: null };
+  let o = 2;
+  try {
+    if (conn >> 4 === 1) [out.left, o] = parseFmmSide(p, o, rev);
+    if ((conn & 15) === 1) [out.right, o] = parseFmmSide(p, o, rev);
+  } catch { /* a short answer: keep what was read */ }
+  return out;
+}
+function encodeFmmSide(rev, d) {
+  const ff = (n) => Array(n).fill(0xff);
+  const fit = (a, n) => [...(a ?? []).slice(0, n), ...ff(Math.max(0, n - (a?.length ?? 0)))];
+  const out = [d ? d.findingSupport : 0xff, d ? d.e2e : 0xff];
+  const key = d ? fit(d.secretKey, 16) : ff(16);
+  out.push(...(rev < 3 ? key : xorFd(key)));
+  const n = d ? d.maxN : 0; out.push(n & 0xff, (n >> 8) & 0xff, (n >> 16) & 0xff, (n >>> 24) & 0xff);
+  out.push(d ? d.region : 0xff);
+  if (rev < 2) { out.push(d ? d.tokenLen : 26, ...fit(d?.token, 26)); return out; }
+  out.push(d ? d.tokenLen : 0xff, ...fit(d?.token, 31));
+  const iv = d?.iv ? fit(d.iv, 16) : ff(16);
+  if (rev < 3) { out.push(...iv); return out; }
+  out.push(...xorFd(iv));
+  if (rev > 3) {
+    out.push(d?.lostMode ?? 0xff, d?.lostPrefixLen ?? 0xff, ...fit(d?.lostPrefix, 42), d?.lostLinkLen ?? 0xff, ...fit(d?.lostLink, 120));
+  }
+  return out;
+}
+// Like GalaxyBudsClient, no serial number is written: [revision, update flags (left << 4 | right), left, right]
+export function encodeFmmConfig(rev, { left, right, updateLeft = true, updateRight = true }) {
+  const out = [rev, ((updateLeft ? 1 : 0) << 4) | (updateRight ? 1 : 0)];
+  if (updateLeft) out.push(...encodeFmmSide(rev, left));
+  if (updateRight) out.push(...encodeFmmSide(rev, right));
+  return out;
 }
