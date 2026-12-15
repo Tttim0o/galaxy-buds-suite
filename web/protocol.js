@@ -57,6 +57,7 @@ export const MsgId = {
   SELF_TEST: 171,
   SOC_BATTERY_CYCLE: 206,
   UNK_SPP_ALT: 1, // wrapper for the alternative (SMEP) channel
+  MULTIPOINT_INFO: 118,
 };
 // Inner ids of the alternative channel
 export const AltId = { WRITE_PROPERTY: 67, READ_PROPERTY: 68, NOTIFY_PROPERTY: 69 };
@@ -354,6 +355,9 @@ export function parseStatus(modelKey, id, p) {
     // two big-endian int64 values (left, right) in 1/10000 cycles
     const be = (o) => p.slice(o, o + 8).reduce((a, b) => a * 256 + b, 0);
     s.cyclesL = Math.floor(be(0) / 10000); s.cyclesR = Math.floor(be(8) / 10000);
+  } else if (id === MsgId.MULTIPOINT_INFO && p.length >= 5) {
+    // MultipointInfoDecoder: revision, supported, state (1 = one device), audio focus (1 = background), streaming mask
+    s.multipoint = { supported: p[1] === 1, devices: p[2] === 1 ? 1 : 2, background: p[3] === 1, streaming: p[4] };
   } else if (id === MsgId.NOISE_CONTROLS_UPDATE) {
     s.noiseMode = p[0];
   } else if (id === MsgId.AMBIENT_MODE_UPDATED) {
@@ -451,6 +455,9 @@ export const hex = (a) => Array.from(a, (b) => b.toString(16).padStart(2, '0')).
 // ---------- Alternative (SMEP) channel: device name (SppAlternativeMessage.cs, RenamePageViewModel.cs) ----------
 const altProp = (type, data) => [type & 0xff, type >> 8, data.length, ...data];
 export const Alt = {
+  // MDE_VERSION with asVer = 2, version only (MultipointPatcher.cs): TLV tag 04, type 03 (blob), length 4,
+  // reserved 00 00, opcode 0B, asVer 02. The firmware drops a second audio host unless its asVer is 2 or 3.
+  mdeVersion: () => [AltId.WRITE_PROPERTY, 0x04, 0x03, 0x04, 0x00, 0x00, 0x0b, 0x02],
   // frame payloads for MsgId.UNK_SPP_ALT
   readProperty: (prop) => [AltId.READ_PROPERTY, prop & 0xff, prop >> 8],
   writeName: (name) => {
@@ -470,4 +477,9 @@ export function parseAltRead(p) {
     i += 3 + len;
   }
   return { type, props };
+}
+
+// asVer from a NOTIFY_PROPERTY state frame (payload after the inner id starts with 02 05 4C 0B), else null
+export function parseAsVer(p) {
+  return p.length >= 10 && p[0] === 0x02 && p[1] === 0x05 && p[2] === 0x4c && p[3] === 0x0b ? p[6] : null;
 }

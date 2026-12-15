@@ -506,6 +506,19 @@ event    <span id="sensorEvt">–</span></div>
           <input type="checkbox" id="autoRe">
         </label>
       </section>
+      <section id="mpBox">
+        <div class="sec-head"><h2>Multipoint</h2></div>
+        <p class="muted small" style="margin:0 0 6px">The earbuds can stay connected to two devices at once, for example your phone and this computer, and play from whichever is in use. Without a Samsung phone signed in to the Galaxy Wearable app they drop the phone as soon as a computer connects. Unlocking writes the missing version marker over a second Bluetooth channel, the same way GalaxyBudsClient does. The earbuds forget it when they go back in the case.</p>
+        <label class="row">
+          <span class="txt"><span>Unlock on every connection</span><span>Runs a few seconds after this page connects; the earbuds disconnect from the page briefly</span></span>
+          <input type="checkbox" id="mpAuto">
+        </label>
+        <div class="row">
+          <span class="txt"><span>Unlock now</span><span id="mpState">The first time, the browser asks you to pick the earbuds' second channel.</span></span>
+          <button id="mpNow">Unlock now</button>
+        </div>
+        <p class="muted small" id="mpInfo" style="margin:8px 0 0"></p>
+      </section>
       <section>
         <div class="sec-head"><h2>Keyboard shortcuts</h2></div>
         <label class="row">

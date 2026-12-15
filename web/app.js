@@ -1,5 +1,5 @@
 import { UUID, MODELS, MsgId, MsgName, Decoder, encode, parseStatus, Cmd, NOISE_MODE, EQ_PRESETS, hex,
-  FEATURE, AMBIENT_CUSTOM_MAX, EQ_BANDS, EQ_CUSTOM, NOISE_CYCLES, Alt, AltProp, parseAltRead } from './protocol.js';
+  FEATURE, AMBIENT_CUSTOM_MAX, EQ_BANDS, EQ_CUSTOM, NOISE_CYCLES, Alt, AltId, AltProp, parseAltRead, parseAsVer } from './protocol.js';
 import { recordBattery, setHistoryModel } from './history.js';
 
 const $ = (id) => document.getElementById(id);
@@ -80,6 +80,7 @@ function buildModelUi() {
   $('hVoltT').classList.toggle('hidden', !sup('voltage')); $('hVolt').classList.toggle('hidden', !sup('voltage'));
   $('hCurT').classList.toggle('hidden', !sup('current')); $('hCur').classList.toggle('hidden', !sup('current'));
   $('renameBox').classList.toggle('hidden', !sup('rename'));
+  $('mpBox').classList.toggle('hidden', !sup('rename'));
   renderProfiles();
   setHistoryModel(model);
   for (const id of ['holdL', 'holdR']) {
@@ -207,7 +208,7 @@ $('connect').onclick = async () => {
   await openPort(p);
 };
 
-async function openPort(p, auto = false) {
+async function openPort(p, auto = false, restoring = false) {
   try {
     await p.open({ baudRate: 115200 });
   } catch (e) {
@@ -217,6 +218,7 @@ async function openPort(p, auto = false) {
   decoder = new Decoder(model);
   writer = port.writable.getWriter();
   setConnected(true);
+  const w0 = writer;
   log(`${auto ? 'Reconnected' : 'Connected'} (${MODELS[model].name})`);
   eqResent = false;
   readLoop();
@@ -224,6 +226,8 @@ async function openPort(p, auto = false) {
   await send(Cmd.requestAll());
   await send(Cmd.requestSerial());
   await send(Cmd.batteryCycles());
+  // re-apply the multipoint unlock on every connection (the earbuds lose it in the case), but not after our own restore
+  if (!restoring && $('mpAuto').checked && sup('rename')) setTimeout(() => { if (writer === w0) unlockMultipoint(false); }, 3000);
 }
 
 // Auto-reconnect: ports the user already allowed are returned by getPorts() without a picker
@@ -231,7 +235,7 @@ let manualDisconnect = false, reconnecting = false;
 $('autoRe').checked = localStorage.getItem('budsAutoReconnect') === '1';
 $('autoRe').onchange = () => { localStorage.setItem('budsAutoReconnect', $('autoRe').checked ? '1' : '0'); if ($('autoRe').checked) tryReconnect(); };
 async function tryReconnect() {
-  if (!$('autoRe').checked || manualDisconnect || writer || reconnecting || !navigator.serial?.getPorts) return;
+  if (!$('autoRe').checked || manualDisconnect || writer || reconnecting || altBusy || !navigator.serial?.getPorts) return;
   reconnecting = true;
   try {
     const want = MODELS[model].uuid.toLowerCase();
@@ -335,6 +339,11 @@ function handle(msg) {
   }
   if ('cyclesL' in s) $('hCycles').textContent = `${s.cyclesL} / ${s.cyclesR}`;
   if ('selfTest' in s) showSelfTest(s.selfTest);
+  if ('multipoint' in s) {
+    const mp = s.multipoint;
+    $('mpInfo').textContent = !mp.supported ? 'The earbuds report no multipoint support.'
+      : `Connected to ${mp.devices === 2 ? 'two devices' : 'one device'}${mp.devices === 2 ? `; this computer is ${mp.background ? 'in the background' : 'playing'}` : ''}.`;
+  }
   for (const [id, , , key] of TOGGLES) if (key in s) $(id).checked = s[key];
   if ('stereoBalance' in s && s.stereoBalance <= 32) { $('balance').value = s.stereoBalance; $('balanceVal').textContent = balanceText(s.stereoBalance); }
   if ('detectConversations' in s) $('detectConv').checked = s.detectConversations;
@@ -493,50 +502,100 @@ document.addEventListener('keydown', (e) => {
   e.preventDefault();
 });
 
-// ---------- rename over the alternative channel ----------
+// ---------- alternative (SMEP) channel: rename and multipoint unlock ----------
+// Like GalaxyBudsClient: close the regular session, open the SMEP channel, run the job, close it, reconnect.
+let altBusy = false;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const sameUuid = (p, uuid) => (p.getInfo().bluetoothServiceClassId ?? '').toString().toLowerCase() === uuid;
+async function findAltPort(interactive) {
+  const granted = (await navigator.serial.getPorts()).find((p) => sameUuid(p, UUID.SmepSpp));
+  if (granted || !interactive) return granted ?? null;
+  return navigator.serial.requestPort({ allowedBluetoothServiceClassIds: [UUID.SmepSpp], filters: [{ bluetoothServiceClassId: UUID.SmepSpp }] });
+}
+// job({ send, msgs }) where msgs collects {innerId, data} of every alternative frame received
+async function withAltChannel(interactive, job, say) {
+  if (altBusy) { say('Already busy on the second channel.'); return null; }
+  altBusy = true;
+  const mainPort = writer ? port : null;
+  let alt = null, w = null, r = null, reading = null;
+  try {
+    // the picker needs the click's user activation, so ask for the port before anything slow
+    alt = await findAltPort(interactive);
+    if (!alt) { say('Click “Unlock now” once to allow the second Bluetooth channel; after that it runs by itself.'); return null; }
+    if (mainPort) { manualDisconnect = true; await disconnect(); await sleep(500); }
+    let opened = false;
+    for (let i = 1; i <= 4 && !opened; i++) { // the earbuds' SMEP server often refuses the first attempts
+      try { await alt.open({ baudRate: 115200 }); opened = true; } catch (e) { log(`Second channel attempt ${i}/4 failed: ${e.message}`); if (i < 4) await sleep(1500); }
+    }
+    if (!opened) { say('Could not open the second Bluetooth channel. Make sure the earbuds are out of the case and nearby, then try again.'); return null; }
+    w = alt.writable.getWriter(); r = alt.readable.getReader();
+    const dec = new Decoder(model, true), msgs = [];
+    reading = (async () => {
+      try {
+        for (;;) {
+          const { value, done } = await r.read();
+          if (done) break;
+          for (const m of dec.feed(value)) {
+            log(`← alt [${hex(m.payload.slice(0, 32))}]`);
+            if (m.id === MsgId.UNK_SPP_ALT && m.payload.length) msgs.push({ innerId: m.payload[0], data: m.payload.slice(1) });
+          }
+        }
+      } catch {}
+    })();
+    const sendAlt = (payload) => { log(`→ alt [${hex(payload)}]`); return w.write(encode(model, MsgId.UNK_SPP_ALT, payload, false, true)); };
+    return await job({ send: sendAlt, msgs });
+  } catch (e) {
+    say(`Second channel failed: ${e.message}`);
+    return null;
+  } finally {
+    try { await r?.cancel(); } catch {}
+    await reading;
+    try { r?.releaseLock(); w?.releaseLock(); await alt?.close(); } catch {}
+    altBusy = false;
+    if (mainPort) { manualDisconnect = false; await sleep(500); await openPort(mainPort, true, true); }
+  }
+}
+
+// Rename
 $('renameBtn').onclick = async () => {
   const name = $('newName').value.trim();
   const say = (t) => ($('renameState').textContent = t);
   if (!name) return say('Type a new name first.');
-  if (writer) { manualDisconnect = true; await disconnect(); }
-  let alt;
-  try {
-    alt = await navigator.serial.requestPort({ allowedBluetoothServiceClassIds: [UUID.SmepSpp], filters: [{ bluetoothServiceClassId: UUID.SmepSpp }] });
-    await alt.open({ baudRate: 115200 });
-  } catch (e) { return say(`Could not open the rename channel: ${e.message}`); }
-  const w = alt.writable.getWriter(), r = alt.readable.getReader(), dec = new Decoder(model, true);
-  const props = {};
-  const sendAlt = (payload) => w.write(encode(model, MsgId.UNK_SPP_ALT, payload, false, true));
-  const reading = (async () => {
-    try {
-      for (;;) {
-        const { value, done } = await r.read();
-        if (done) break;
-        for (const m of dec.feed(value)) {
-          log(`← alt [${hex(m.payload.slice(0, 32))}]`);
-          if (m.id === MsgId.UNK_SPP_ALT && m.payload[0] === 68) for (const pr of parseAltRead(m.payload.slice(1)).props) props[pr.type] = pr.data;
-        }
-      }
-    } catch {}
-  })();
-  try {
+  await withAltChannel(true, async ({ send: sendAlt, msgs }) => {
     say('Reading the current name…');
     await sendAlt(Alt.readProperty(AltProp.SUPPORTED_FEATURES));
     await sendAlt(Alt.readProperty(AltProp.ALL_CURRENT_STATES));
-    await new Promise((res) => setTimeout(res, 2500));
+    await sleep(2500);
+    const props = {};
+    for (const m of msgs) if (m.innerId === AltId.READ_PROPERTY) for (const pr of parseAltRead(m.data).props) props[pr.type] = pr.data;
     const limit = props[AltProp.FEATURE_CHANGE_DEVICE_NAME]?.[0];
     const current = props[AltProp.STATE_CURRENT_NAME] ? new TextDecoder().decode(Uint8Array.from(props[AltProp.STATE_CURRENT_NAME])) : null;
-    if (limit && new TextEncoder().encode(name).length >= limit) { say(`The name is too long: at most ${limit - 1} bytes.`); return; }
+    if (limit && new TextEncoder().encode(name).length >= limit) return say(`The name is too long: at most ${limit - 1} bytes.`);
     await sendAlt(Alt.writeName(name));
-    await new Promise((res) => setTimeout(res, 1000));
-    say(`Renamed${current ? ` from “${current}”` : ''} to “${name}”. Reconnect to use the earbuds here again; Bluetooth settings may show the new name only after the earbuds reconnect.`);
-  } catch (e) {
-    say(`Rename failed: ${e.message}`);
-  } finally {
-    try { await r.cancel(); } catch {}
-    await reading;
-    try { r.releaseLock(); w.releaseLock(); await alt.close(); } catch {}
-  }
+    await sleep(1000);
+    say(`Renamed${current ? ` from “${current}”` : ''} to “${name}”. Bluetooth settings may show the new name only after the earbuds reconnect.`);
+  }, say);
 };
+
+// Multipoint unlock: write MDE_VERSION asVer=2 so the earbuds keep a second, non-Samsung host connected
+$('mpAuto').checked = localStorage.getItem('budsMultipoint') === '1';
+$('mpAuto').onchange = () => localStorage.setItem('budsMultipoint', $('mpAuto').checked ? '1' : '0');
+async function unlockMultipoint(interactive) {
+  const say = (t) => ($('mpState').textContent = t);
+  say('Unlocking… the earbuds disconnect from this page for a few seconds.');
+  const result = await withAltChannel(interactive, async ({ send: sendAlt, msgs }) => {
+    await sendAlt(Alt.mdeVersion());
+    await sleep(3000); // the earbuds answer with a burst of state frames; the last one holds the new value
+    let asVer = null;
+    for (const m of msgs) if (m.innerId === AltId.NOTIFY_PROPERTY) { const v = parseAsVer(m.data); if (v != null) asVer = v; }
+    return { asVer };
+  }, say);
+  if (!result) return;
+  const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  if (result.asVer === 2 || result.asVer === 3) say(`Unlocked at ${time} (the earbuds confirmed it). Connect your phone as well; both should stay connected until the earbuds go back in the case.`);
+  else if (result.asVer != null) say(`The earbuds did not take it: they report version ${result.asVer} instead of 2.`);
+  else say(`Sent at ${time}, but the earbuds did not confirm it. Connect your phone to check whether both stay connected.`);
+}
+$('mpNow').onclick = () => unlockMultipoint(true);
 
 navigator.serial?.addEventListener('disconnect', (e) => { if (e.target === port) disconnect(); });

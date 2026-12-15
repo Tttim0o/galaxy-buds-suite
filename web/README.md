@@ -74,6 +74,15 @@ earbuds' own check of sensors, battery gauges and identifiers and lists what fai
 **Device name** opens the alternative channel (service `f8620674-…`, frames `0xFC … 0xCC`) the way GalaxyBudsClient
 does: the main connection is closed first and the browser asks to pick the earbuds again.
 
+**Multipoint** (About tab, Buds2 onward) keeps a second device connected, for example your phone and this computer.
+The firmware drops a second audio host unless its `asVer` marker is 2 or 3, and only a Samsung phone with the Galaxy
+Wearable app writes it. The page writes it the way GalaxyBudsClient's `MultipointPatcher` does: close the regular
+session, open the SMEP channel (up to four attempts), send `MDE_VERSION` with `asVer = 2`
+(`FC 0B 00 01 43 04 03 04 00 00 0B 02 1E AF CC`), read the value back from the state frames the earbuds return, then
+reconnect. The marker lives in the earbuds' RAM, so it survives a disconnect but not a trip to the case; turn on
+**Unlock on every connection** to apply it each time this page connects. `MULTIPOINT_INFO`, when the earbuds send it,
+shows whether one or two devices are connected.
+
 **Notify about earbud placement** (About tab) sends a desktop notification when an earbud is taken out of your ear or
 put in the case. **Keyboard shortcuts** work while the page is focused and no field has focus: `1`–`4` noise mode,
 `N` next noise mode, `E` next equalizer preset, `F` find my earbuds, `L` touch lock, `R` refresh.
